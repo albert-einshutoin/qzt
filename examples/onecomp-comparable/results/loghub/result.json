@@ -1,0 +1,175 @@
+{
+  "benchmark": "qzt onecomp-comparable v1",
+  "corpus": {
+    "context_chars": 24000,
+    "corpus_sha256": "898e9aaf2383e8798f1f426eb806615151f25da0fe9ad2ed063b4221dac39ba5",
+    "files": [
+      {
+        "bytes": 171239,
+        "chars": 171239,
+        "id": "Apache_2k.log",
+        "lossy_decoded": false,
+        "needle_chars": 91,
+        "needle_preview": "[Mon Dec 05 07:25:59 2005] [notice] workerEnv.init() ok /etc/httpd/conf/workers2.properties",
+        "needle_sha256": "d92276f3eb0fadc6c0597af822fe08eee0c5355fe72bf1de869a7ca382140e26",
+        "sha256": "c7efa3eb686e3a96bd2f8f4457b2a7887e9cf2f3649327f1b4e87af841363ce8"
+      },
+      {
+        "bytes": 317150,
+        "chars": 317150,
+        "id": "BGL_2k.log",
+        "lossy_decoded": false,
+        "needle_chars": 151,
+        "needle_preview": "- 1121252450 2005.07.13 R11-M1-NE-C:J06-U01 2005-07-13-04.00.50.209028 R11-M1-NE-C:J06-U01 RAS KERNEL INFO 114147592 double-hummer alignment exceptions",
+        "needle_sha256": "539c6e865df0e98251918a8bc3233447caf67a5be53ccec6ae60a6f867201d97",
+        "sha256": "2a819ea540909db682005c9cf948387a40729b5c2e9f19d430e29ce704825496"
+      },
+      {
+        "bytes": 287848,
+        "chars": 287848,
+        "id": "HDFS_2k.log",
+        "lossy_decoded": false,
+        "needle_chars": 95,
+        "needle_preview": "081110 135645 13 INFO dfs.DataBlockScanner: Verification succeeded for blk_-4984504651603069357",
+        "needle_sha256": "5360db46ff6863af872784007eff549b806257902baf5fe9cff2e3139a7f6f5d",
+        "sha256": "7c967000980c086ed55fa6544ba4f05fe66d44622795e890c68caf8bbb635035"
+      },
+      {
+        "bytes": 384948,
+        "chars": 384948,
+        "id": "Hadoop_2k.log",
+        "lossy_decoded": false,
+        "needle_chars": 208,
+        "needle_preview": "2015-10-18 18:10:33,091 WARN [LeaseRenewer:msrabi@msra-sa-41:9000] org.apache.hadoop.hdfs.LeaseRenewer: Failed to renew lease for [DFSClient_NONMAPREDUCE_153786",
+        "needle_sha256": "fb19d34526a3e5fc65a2d64b13471fb3344731df30f8a3eafb25d32acaa57484",
+        "sha256": "9ecaeb807d50d5fb5a20982ea66f1c8d32545259a51ce7456c1ab78db0509732"
+      },
+      {
+        "bytes": 216485,
+        "chars": 216485,
+        "id": "Linux_2k.log",
+        "lossy_decoded": false,
+        "needle_chars": 95,
+        "needle_preview": "Jul 16 08:14:07 combo ftpd[17675]: connection from 212.65.68.82 () at Sat Jul 16 08:14:07 2005 ",
+        "needle_sha256": "ee26bdd4c0c3e0d4c011c68f0a8a9d4737e275594d4f7c607776f18aa5a6c171",
+        "sha256": "b3e20bc1afe732ab1bf3ed1de4bf9c809e4194e02f7dea911d918e5342e8e173"
+      },
+      {
+        "bytes": 225216,
+        "chars": 225216,
+        "id": "OpenSSH_2k.log",
+        "lossy_decoded": false,
+        "needle_chars": 148,
+        "needle_preview": "Dec 10 10:57:50 LabSZ sshd[25082]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=183.62.140.253  user=root",
+        "needle_sha256": "d0f7dadf158b07bd12fddc97a2acfbe953e77dc9e0ee1cd459d7f898cd525d3c",
+        "sha256": "1e4912727fa88245113d41b16a0cd25ceadba7f931e1c406542885b91254264f"
+      },
+      {
+        "bytes": 196268,
+        "chars": 196268,
+        "id": "Spark_2k.log",
+        "lossy_decoded": false,
+        "needle_chars": 84,
+        "needle_preview": "17/06/09 20:11:11 INFO executor.Executor: Running task 25.0 in stage 29.0 (TID 1345)",
+        "needle_sha256": "7eb16329f698e38c35be78ba9818bd364eff3f52e3c97a74f3ce87eae523ef3d",
+        "sha256": "2e8b9a37fc5c238253e0b8e18a8bd5e489671def91767ae1192d28c8e1f95901"
+      },
+      {
+        "bytes": 279891,
+        "chars": 279891,
+        "id": "Zookeeper_2k.log",
+        "lossy_decoded": false,
+        "needle_chars": 130,
+        "needle_preview": "2015-07-29 19:24:10,286 - INFO  [/10.10.34.11:3888:QuorumCnxManager$Listener@493] - Received connection request /10.10.34.12:48600",
+        "needle_sha256": "b1960f5b5fff61953b848af5d9443b436f76c66c64cbc4b821e5042fbb31a74b",
+        "sha256": "e40e0af5ef9eb6e4097200f260b9d1f626b3676f861a432e87977242e75543d8"
+      }
+    ],
+    "label": "loghub",
+    "mode": "corpus",
+    "observations": 8,
+    "requested_body_chars": null,
+    "requested_observations": null,
+    "seed": 20260829,
+    "total_bytes": 2079045,
+    "total_chars": 2079045
+  },
+  "environment": {
+    "arch": "aarch64",
+    "build_profile": "release",
+    "cpu": "Apple M4",
+    "load_average_after": "15.44 9.14 6.00",
+    "load_average_before": "15.44 9.14 6.00",
+    "logical_cpus": 10,
+    "os": "macos",
+    "qzt_version": "0.1.0-pre.6",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)"
+  },
+  "qzt": {
+    "build_total_ms": 260.96975100000003,
+    "chunk_count": 8,
+    "cold_open_ms": 0.483791,
+    "deep_verify_ms": 6.902374999999999,
+    "deep_verify_original_checksum": true,
+    "deterministic_rebuild": true,
+    "documents": {
+      "catalog_completeness_rate": 1.0,
+      "checksum_verification_rate": 1.0,
+      "exact_reconstruction_rate": 1.0,
+      "needle_in_restored_document_rate": 1.0,
+      "restore_latency_ms_p50": 0.510834,
+      "restore_latency_ms_p95": 0.791417
+    },
+    "full_export_exact": true,
+    "full_export_ms": 1.904208,
+    "full_export_sha256_match": true,
+    "line_count": 15995,
+    "needles": {
+      "failures": [],
+      "indexed_needle_recall_rate": 1.0,
+      "last_needle_indexed_exact": true,
+      "search_and_confirm_latency_ms_p50": 3.5300000000000002,
+      "search_and_confirm_latency_ms_p95": 6.3837090000000005
+    },
+    "original_bytes": 2079045,
+    "pack_ms": 11.680167,
+    "qzi_build_ms": 249.28958400000002,
+    "qzi_bytes": 2301689,
+    "qzi_open_ms": 4.693125,
+    "qzt_bytes": 245303,
+    "sequential_window_restore": {
+      "decoded_bytes": 44024736,
+      "decoded_chunks": 168,
+      "document": "Apache_2k.log",
+      "exact": true,
+      "total_ms": 34.605790999999996,
+      "window_latency_ms_p50": 0.199833,
+      "window_latency_ms_p95": 0.21104199999999998,
+      "windows": 168
+    },
+    "storage_ratio": 0.11798830713139927,
+    "storage_ratio_with_qzi": 1.2250778602675747,
+    "write_ms": 0.23916700000000002
+  },
+  "reference": {
+    "project": "FujitsuResearch/OneCompression benchmark/compaction (formal-v1)",
+    "relation": "same observation rules, seed and needles; reference code not vendored"
+  },
+  "settings": {
+    "index_build_limits": {
+      "library_default": true,
+      "max_distinct_keys": 262144,
+      "max_encoded_bytes": 134217728,
+      "max_granules": 1000000,
+      "max_key_bytes": 16777216,
+      "max_posting_ids": 8000000
+    },
+    "max_chunk_size_bytes": 2097152,
+    "qzi_index": "ngram n=3",
+    "restore_window_bytes": 1024,
+    "search_options": "SearchOptions::default()",
+    "target_chunk_size_bytes": 262144,
+    "writer_profile": "memory",
+    "zstd_level": 0
+  }
+}

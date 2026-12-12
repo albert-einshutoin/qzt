@@ -1,0 +1,151 @@
+{
+  "benchmark": "qzt onecomp-comparable v1",
+  "corpus": {
+    "context_chars": 32000,
+    "corpus_sha256": "1fae7a3b85e14d8b11c62ef0868275a05e33652ca936360deb95be9641077aba",
+    "files": [
+      {
+        "chars": 1600000,
+        "id": "build workspace/component_0.txt --attempt 0",
+        "needle_chars": 20,
+        "needle_preview": "VERIFY-20260829-0000",
+        "needle_sha256": "23807d3eea71d06d6ce9ea1cdf7a9db0f1fd55f7272e382c39dcc27ad8a4f763"
+      },
+      {
+        "chars": 1600000,
+        "id": "test workspace/component_1.txt --attempt 1",
+        "needle_chars": 20,
+        "needle_preview": "VERIFY-20260829-0001",
+        "needle_sha256": "c0c7014abf532af6cba4f10b2757503a33c0ea1fb7f38588a61f777a37d9a201"
+      },
+      {
+        "chars": 1600000,
+        "id": "inspect workspace/component_2.txt --attempt 2",
+        "needle_chars": 20,
+        "needle_preview": "VERIFY-20260829-0002",
+        "needle_sha256": "2019fd3a89f6d9777cbcb3f4ca95671c43e78a49196e82218e26607cbbaca8cf"
+      },
+      {
+        "chars": 1600000,
+        "id": "search workspace/component_3.txt --attempt 3",
+        "needle_chars": 20,
+        "needle_preview": "VERIFY-20260829-0003",
+        "needle_sha256": "faeecfd34c6622a69c932b3d6554dce20c8763c5aae5de0366e84e369fcf6438"
+      },
+      {
+        "chars": 1600000,
+        "id": "trace workspace/component_4.txt --attempt 4",
+        "needle_chars": 20,
+        "needle_preview": "VERIFY-20260829-0004",
+        "needle_sha256": "7c9136cba89d608fd3f0e08abebfd5e70e9e6a75eb2da89eec1a93fee94296b6"
+      },
+      {
+        "chars": 1600000,
+        "id": "build workspace/component_5.txt --attempt 5",
+        "needle_chars": 20,
+        "needle_preview": "VERIFY-20260829-0005",
+        "needle_sha256": "50cf6665137b10d057dad3eae6bbd72eb11880ccc870064c76ae099a381670ed"
+      },
+      {
+        "chars": 1600000,
+        "id": "test workspace/component_6.txt --attempt 6",
+        "needle_chars": 20,
+        "needle_preview": "VERIFY-20260829-0006",
+        "needle_sha256": "efb1f236a7dc1b4da50741fbfeee904f6a4c509a067564d764c263104e16a507"
+      },
+      {
+        "chars": 1600000,
+        "id": "inspect workspace/component_7.txt --attempt 7",
+        "needle_chars": 20,
+        "needle_preview": "VERIFY-20260829-0007",
+        "needle_sha256": "2c521908b14c393350f4ad7c513fd93f3a09002b45ad61a759b1b56a5f0fd7dc"
+      }
+    ],
+    "label": "generated",
+    "mode": "generated",
+    "observations": 8,
+    "requested_body_chars": 1600000,
+    "requested_observations": 8,
+    "seed": 20260829,
+    "total_bytes": 15929567,
+    "total_chars": 12800000
+  },
+  "environment": {
+    "arch": "aarch64",
+    "build_profile": "release",
+    "cpu": "Apple M4",
+    "load_average_after": "15.55 9.37 6.11",
+    "load_average_before": "15.44 9.14 6.00",
+    "logical_cpus": 10,
+    "os": "macos",
+    "qzt_version": "0.1.0-pre.6",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)"
+  },
+  "qzt": {
+    "build_total_ms": 4399.706625,
+    "chunk_count": 61,
+    "cold_open_ms": 3.0414589999999997,
+    "deep_verify_ms": 96.540583,
+    "deep_verify_original_checksum": true,
+    "deterministic_rebuild": true,
+    "documents": {
+      "catalog_completeness_rate": 1.0,
+      "checksum_verification_rate": 1.0,
+      "exact_reconstruction_rate": 1.0,
+      "needle_in_restored_document_rate": 1.0,
+      "restore_latency_ms_p50": 4.5723329999999995,
+      "restore_latency_ms_p95": 4.965332999999999
+    },
+    "full_export_exact": true,
+    "full_export_ms": 25.647292,
+    "full_export_sha256_match": true,
+    "line_count": 283929,
+    "needles": {
+      "failures": [],
+      "indexed_needle_recall_rate": 1.0,
+      "last_needle_indexed_exact": true,
+      "search_and_confirm_latency_ms_p50": 0.833,
+      "search_and_confirm_latency_ms_p95": 3.9507090000000002
+    },
+    "original_bytes": 15929567,
+    "pack_ms": 155.568792,
+    "qzi_build_ms": 4244.137833,
+    "qzi_bytes": 29999219,
+    "qzi_open_ms": 26.593124999999997,
+    "qzt_bytes": 10818822,
+    "sequential_window_restore": {
+      "decoded_bytes": 511605084,
+      "decoded_chunks": 1952,
+      "document": "build workspace/component_0.txt --attempt 0",
+      "exact": true,
+      "total_ms": 1085.9266249999998,
+      "window_latency_ms_p50": 0.3925,
+      "window_latency_ms_p95": 0.795042,
+      "windows": 1945
+    },
+    "storage_ratio": 0.6791661066493521,
+    "storage_ratio_with_qzi": 2.5624074402022354,
+    "write_ms": 9.814875
+  },
+  "reference": {
+    "project": "FujitsuResearch/OneCompression benchmark/compaction (formal-v1)",
+    "relation": "same observation rules, seed and needles; reference code not vendored"
+  },
+  "settings": {
+    "index_build_limits": {
+      "library_default": false,
+      "max_distinct_keys": 262144,
+      "max_encoded_bytes": 134217728,
+      "max_granules": 1000000,
+      "max_key_bytes": 16777216,
+      "max_posting_ids": 32000000
+    },
+    "max_chunk_size_bytes": 2097152,
+    "qzi_index": "ngram n=3",
+    "restore_window_bytes": 1024,
+    "search_options": "SearchOptions::default()",
+    "target_chunk_size_bytes": 262144,
+    "writer_profile": "memory",
+    "zstd_level": 0
+  }
+}
