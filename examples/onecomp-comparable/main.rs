@@ -35,7 +35,6 @@ const DEFAULT_WINDOW: u64 = 1_024;
 /// The CLI `memory` profile chunking.
 const DEFAULT_CHUNK: usize = 256 * 1024;
 const DEFAULT_MAX_CHUNK: usize = 2 * 1024 * 1024;
-const NEEDLE_PREVIEW_CHARS: usize = 160;
 
 struct Args {
     output_dir: PathBuf,
@@ -101,7 +100,6 @@ fn corpus_json(items: &[Observation], mode: &str, label: &str, args: &Args) -> V
                 "chars": item.body.chars().count(),
                 "needle_chars": item.needle.chars().count(),
                 "needle_sha256": sha256::sha256_hex(item.needle.as_bytes()),
-                "needle_preview": item.needle.chars().take(NEEDLE_PREVIEW_CHARS).collect::<String>(),
             });
             if let Some(source) = &item.source {
                 entry["bytes"] = json!(source.bytes);

@@ -3,8 +3,10 @@
 This example runs qzt on the same observations, seed and needles as
 [OneCompression's `benchmark/compaction`](https://github.com/FujitsuResearch/OneCompression/tree/main/benchmark/compaction)
 (`formal-v1`, MIT). With this, qzt numbers can be read beside OneComp's
-published LogHub figures. The reference is used for its conditions and metric
-definitions only; none of its code is vendored.
+published LogHub figures. The report shows those figures only when the corpus
+SHA-256, observation ids, seed and `--context-chars` all match the published
+LogHub run. Otherwise it omits the published column. The reference is used for
+its conditions and metric definitions only; none of its code is vendored.
 
 ## What is and is not comparable
 
@@ -89,3 +91,8 @@ release build.
 - LogHub matches the reference's 2,079,045 chars. The file SHA-256s are in
   `fetch-loghub.sh`, and the corpus SHA-256 is `898e9aaf…c39ba5`.
 - The scale corpus SHA-256 `1fae7a3b…077aba` matches the reference generator.
+- `result.json` records each observation's id, lengths and SHA-256 and its
+  needle's length and SHA-256. It holds no corpus text.
+- QZI is larger than its input: 1.107× on LogHub (2,301,689 / 2,079,045 B)
+  and 1.883× on the scale run (29,999,219 / 15,929,567 B). QZT+QZI is 1.225×
+  and 2.562×.
