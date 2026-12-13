@@ -14,9 +14,11 @@ publication. README install paths stay on the published pre.7. See the
 
 ### Breaking
 
-These two reader changes come from #367 and #368. QZT v0.1 and QZI v1/v2 bytes
-and the public Rust signatures are unchanged; both change which inputs are
-accepted. Details are under Changes.
+These two reader changes come from #367 and #368. The QZT v0.1 and QZI v1/v2
+file formats and public Rust API signatures are unchanged; both change which
+inputs are accepted. If other data sits between the Footer Payload and the
+Trailer, the checksum recorded in QZI changes, so rebuild sidecars with the
+version you use. Details are under Changes.
 
 1. `footer_checksum()` and the QZI `source_qzt_footer_checksum` binding cover
    exactly the Footer Payload, `[footer_payload_offset, footer_payload_offset +
