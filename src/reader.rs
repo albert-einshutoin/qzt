@@ -329,7 +329,7 @@ impl QztReader {
     /// be unsorted, overlapping or repeated; zero-length ranges are allowed.
     ///
     /// Before decoding anything, the call checks each range in input order: its
-    /// bounds, its checksum algorithm, and, for a zero-length range, its
+    /// bounds, then its checksum algorithm, then, for a zero-length range, its
     /// checksum. It then reads the union of the non-empty ranges in ascending
     /// offset order through one single-chunk decode cache, so each chunk is
     /// decoded at most once per call even when several ranges share it.
@@ -339,13 +339,20 @@ impl QztReader {
     ///
     /// # Errors
     ///
-    /// Fails closed: if any range fails, the call returns that error and no
-    /// bytes. Errors from the checks above are reported for the first failing
-    /// range in input order. Decode, integrity and
-    /// [`QztError::VerifiedChecksumMismatch`] errors for non-empty ranges can
-    /// only occur after those checks pass; when several such errors exist,
-    /// which one is returned is unspecified. The error kinds are the ones
-    /// documented by [`Self::read_range_verified`].
+    /// Fails closed: on any error the call returns that error and no bytes.
+    ///
+    /// - [`QztError::LogicalRangeOutOfBounds`] when a range's `offset + length`
+    ///   overflows or ends past the original content size.
+    /// - [`QztError::ContainerCorrupt`] when a range's checksum algorithm is not
+    ///   `"blake3"`, including for zero-length ranges and valid containers.
+    /// - [`QztError::VerifiedChecksumMismatch`] when a range's restored bytes,
+    ///   or the empty bytes of a zero-length range, do not match its checksum.
+    /// - The errors [`Self::read_range`] returns while decoding a chunk.
+    ///
+    /// The pre-decode checks above stop at the first failing range in input
+    /// order. Decode errors and checksum mismatches for non-empty ranges can
+    /// only occur after every range passed those checks; when several exist,
+    /// which one is returned is unspecified.
     pub fn read_ranges_verified(&self, ranges: &[VerifiedRange]) -> Result<Vec<Vec<u8>>> {
         read_ranges_verified_from_entries(
             &self.details.chunk_entries,
@@ -669,7 +676,7 @@ impl<R: ReadAt> QztFileReader<R> {
     /// be unsorted, overlapping or repeated; zero-length ranges are allowed.
     ///
     /// Before decoding anything, the call checks each range in input order: its
-    /// bounds, its checksum algorithm, and, for a zero-length range, its
+    /// bounds, then its checksum algorithm, then, for a zero-length range, its
     /// checksum. It then reads the union of the non-empty ranges in ascending
     /// offset order through one single-chunk decode cache, so each chunk is
     /// decoded at most once per call even when several ranges share it.
@@ -679,13 +686,20 @@ impl<R: ReadAt> QztFileReader<R> {
     ///
     /// # Errors
     ///
-    /// Fails closed: if any range fails, the call returns that error and no
-    /// bytes. Errors from the checks above are reported for the first failing
-    /// range in input order. Decode, integrity and
-    /// [`QztError::VerifiedChecksumMismatch`] errors for non-empty ranges can
-    /// only occur after those checks pass; when several such errors exist,
-    /// which one is returned is unspecified. The error kinds are the ones
-    /// documented by [`Self::read_range_verified`].
+    /// Fails closed: on any error the call returns that error and no bytes.
+    ///
+    /// - [`QztError::LogicalRangeOutOfBounds`] when a range's `offset + length`
+    ///   overflows or ends past the original content size.
+    /// - [`QztError::ContainerCorrupt`] when a range's checksum algorithm is not
+    ///   `"blake3"`, including for zero-length ranges and valid containers.
+    /// - [`QztError::VerifiedChecksumMismatch`] when a range's restored bytes,
+    ///   or the empty bytes of a zero-length range, do not match its checksum.
+    /// - The errors [`Self::read_range`] returns while decoding a chunk.
+    ///
+    /// The pre-decode checks above stop at the first failing range in input
+    /// order. Decode errors and checksum mismatches for non-empty ranges can
+    /// only occur after every range passed those checks; when several exist,
+    /// which one is returned is unspecified.
     pub fn read_ranges_verified(&self, ranges: &[VerifiedRange]) -> Result<Vec<Vec<u8>>> {
         read_ranges_verified_from_entries(
             &self.details.chunk_entries,
