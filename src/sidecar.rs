@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use crate::cbor::{encode_deterministic, validate_deterministic, CborValue};
 use crate::chunk_table::ChunkEntry;
 use crate::error::{QztError, Result};
-use crate::format::{FOOTER_TRAILER_LEN, MAJOR_VERSION, MINOR_VERSION};
+use crate::format::{MAJOR_VERSION, MINOR_VERSION};
 use crate::io::{ReadAt, hash_read_at_range, open_file_with_len};
 use crate::primitives::{read_u32_le, read_u64_le, u64_to_usize, usize_to_u64};
 use crate::reader::{QztFileReader, QztReader};
@@ -418,9 +418,7 @@ impl QziSidecar {
         if manifest.source_original_checksum != details.metadata.original_checksum {
             return Err(QztError::ContainerCorrupt);
         }
-        if manifest.source_qzt_footer_checksum
-            != qzt_footer_checksum(qzt_bytes, details.footer_payload_offset)?
-        {
+        if manifest.source_qzt_footer_checksum != details.footer_payload_checksum {
             return Err(QztError::ContainerCorrupt);
         }
         if manifest.source_size_bytes != details.summary.original_size {
@@ -1373,16 +1371,6 @@ fn section_slice<'a>(
         return Err(QztError::ContainerCorrupt);
     }
     Ok(slice)
-}
-
-fn qzt_footer_checksum(qzt_bytes: &[u8], footer_payload_offset: u64) -> Result<Checksum> {
-    let start = u64_to_usize(footer_payload_offset)?;
-    let end = qzt_bytes
-        .len()
-        .checked_sub(FOOTER_TRAILER_LEN)
-        .ok_or(QztError::InvalidFooterTrailer)?;
-    let footer = qzt_bytes.get(start..end).ok_or(QztError::UnexpectedEof)?;
-    Ok(Checksum::blake3(footer))
 }
 
 fn encode_granules(granules: &[SearchGranule], encoding: GranuleEncoding) -> Result<Vec<u8>> {
