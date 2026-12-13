@@ -73,6 +73,28 @@ pub struct RangeReadReport {
     pub metrics: RangeReadMetrics,
 }
 
+/// One logical byte range and the checksum its restored bytes must match.
+///
+/// Used by `read_ranges_verified`; the fields have the same meaning as the
+/// `offset`, `length` and `expected` arguments of `read_range_verified`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedRange {
+    /// Logical start offset in the original content.
+    pub offset: u64,
+    /// Number of bytes to restore.
+    pub length: u64,
+    /// Expected checksum of the restored bytes.
+    pub checksum: Checksum,
+}
+
+impl VerifiedRange {
+    /// Creates a range to restore and verify.
+    #[must_use]
+    pub fn new(offset: u64, length: u64, checksum: Checksum) -> Self {
+        Self { offset, length, checksum }
+    }
+}
+
 /// Verification level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -297,6 +319,40 @@ impl QztReader {
         let bytes = self.read_range(offset, length)?;
         verify_expected_checksum(&bytes, expected)?;
         Ok(bytes)
+    }
+
+    /// Restores several logical byte ranges and verifies each against its
+    /// checksum, decoding each chunk at most once per call.
+    ///
+    /// Returns one `Vec<u8>` per input range, in input order. Each output equals
+    /// what [`Self::read_range_verified`] returns for the same range. Ranges may
+    /// be unsorted, overlapping or repeated; zero-length ranges are allowed.
+    ///
+    /// Before decoding anything, the call checks each range in input order: its
+    /// bounds, its checksum algorithm, and, for a zero-length range, its
+    /// checksum. It then reads the union of the non-empty ranges in ascending
+    /// offset order through one single-chunk decode cache, so each chunk is
+    /// decoded at most once per call even when several ranges share it.
+    /// Per-chunk decode limits are the same as for [`Self::read_range`]; there
+    /// is no limit on the total bytes returned, which is the sum of the range
+    /// lengths.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed: if any range fails, the call returns that error and no
+    /// bytes. Errors from the checks above are reported for the first failing
+    /// range in input order. Decode, integrity and
+    /// [`QztError::VerifiedChecksumMismatch`] errors for non-empty ranges can
+    /// only occur after those checks pass; when several such errors exist,
+    /// which one is returned is unspecified. The error kinds are the ones
+    /// documented by [`Self::read_range_verified`].
+    pub fn read_ranges_verified(&self, ranges: &[VerifiedRange]) -> Result<Vec<Vec<u8>>> {
+        read_ranges_verified_from_entries(
+            &self.details.chunk_entries,
+            self.details.summary.original_size,
+            ranges,
+            |entry| self.decode_entry(entry),
+        )
     }
 
     /// Returns the stored Document Index entries in logical source order.
@@ -603,6 +659,40 @@ impl<R: ReadAt> QztFileReader<R> {
         let bytes = self.read_range(offset, length)?;
         verify_expected_checksum(&bytes, expected)?;
         Ok(bytes)
+    }
+
+    /// Restores several logical byte ranges and verifies each against its
+    /// checksum, decoding each chunk at most once per call.
+    ///
+    /// Returns one `Vec<u8>` per input range, in input order. Each output equals
+    /// what [`Self::read_range_verified`] returns for the same range. Ranges may
+    /// be unsorted, overlapping or repeated; zero-length ranges are allowed.
+    ///
+    /// Before decoding anything, the call checks each range in input order: its
+    /// bounds, its checksum algorithm, and, for a zero-length range, its
+    /// checksum. It then reads the union of the non-empty ranges in ascending
+    /// offset order through one single-chunk decode cache, so each chunk is
+    /// decoded at most once per call even when several ranges share it.
+    /// Per-chunk decode limits are the same as for [`Self::read_range`]; there
+    /// is no limit on the total bytes returned, which is the sum of the range
+    /// lengths.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed: if any range fails, the call returns that error and no
+    /// bytes. Errors from the checks above are reported for the first failing
+    /// range in input order. Decode, integrity and
+    /// [`QztError::VerifiedChecksumMismatch`] errors for non-empty ranges can
+    /// only occur after those checks pass; when several such errors exist,
+    /// which one is returned is unspecified. The error kinds are the ones
+    /// documented by [`Self::read_range_verified`].
+    pub fn read_ranges_verified(&self, ranges: &[VerifiedRange]) -> Result<Vec<Vec<u8>>> {
+        read_ranges_verified_from_entries(
+            &self.details.chunk_entries,
+            self.details.summary.original_size,
+            ranges,
+            |entry| self.decode_entry(entry),
+        )
     }
 
     /// Returns the stored Document Index entries in logical source order.
@@ -1042,6 +1132,67 @@ fn read_range_from_entries_cached(
     }
 
     Ok(output)
+}
+
+/// Batch form of `read_range_verified`. Validates every range before any
+/// decode, then reads the merged union of the ranges in ascending order through
+/// one `ChunkDecodeCache`. The merged spans are disjoint and ascending, so the
+/// only chunk two spans can share is the last chunk of one span and the first
+/// chunk of the next, which is still cached; each chunk is decoded at most once.
+fn read_ranges_verified_from_entries(
+    entries: &[ChunkEntry],
+    original_size: u64,
+    ranges: &[VerifiedRange],
+    mut decode_entry: impl FnMut(&ChunkEntry) -> Result<Vec<u8>>,
+) -> Result<Vec<Vec<u8>>> {
+    for range in ranges {
+        if checked_logical_end(range.offset, range.length)? > original_size {
+            return Err(QztError::LogicalRangeOutOfBounds);
+        }
+        if range.length == 0 {
+            verify_expected_checksum(&[], &range.checksum)?;
+        } else if range.checksum.algorithm != crate::schema::CHECKSUM_ALGORITHM_BLAKE3 {
+            return Err(QztError::ContainerCorrupt);
+        }
+    }
+
+    let mut order: Vec<usize> = (0..ranges.len()).filter(|&i| ranges[i].length > 0).collect();
+    order.sort_by_key(|&i| (ranges[i].offset, ranges[i].length));
+
+    let mut cache = ChunkDecodeCache::new();
+    let mut outputs: Vec<Vec<u8>> = vec![Vec::new(); ranges.len()];
+    let mut next = 0;
+    while next < order.len() {
+        let span_start = ranges[order[next]].offset;
+        let mut span_end = span_start + ranges[order[next]].length;
+        let mut last = next + 1;
+        while let Some(&index) = order.get(last) {
+            if ranges[index].offset > span_end {
+                break;
+            }
+            span_end = span_end.max(ranges[index].offset + ranges[index].length);
+            last += 1;
+        }
+        let span = read_range_from_entries_cached(
+            entries,
+            original_size,
+            span_start,
+            span_end - span_start,
+            &mut cache,
+            &mut decode_entry,
+        )?;
+        for &index in &order[next..last] {
+            let range = &ranges[index];
+            let local_start = u64_to_usize(range.offset - span_start)?;
+            let local_end = u64_to_usize(range.offset + range.length - span_start)?;
+            let bytes = &span[local_start..local_end];
+            verify_expected_checksum(bytes, &range.checksum)?;
+            outputs[index] = bytes.to_vec();
+        }
+        next = last;
+    }
+
+    Ok(outputs)
 }
 
 fn read_line_from_entries(
@@ -1730,5 +1881,116 @@ mod footer_checksum_tests {
         assert_eq!(in_memory, sidecar.manifest.source_qzt_footer_checksum);
         assert_eq!(in_memory, Checksum::blake3(&padded[start..trailer_start]));
         assert_ne!(in_memory.value, trailer.footer_payload_checksum_blake3);
+    }
+}
+
+#[cfg(test)]
+mod batch_verified_read_tests {
+    use super::*;
+    use crate::chunker::ChunkerOptions;
+    use crate::writer::{WriterOptions, pack_bytes};
+    use std::cell::RefCell;
+
+    const INPUT: &[u8] = b"alpha\nbravo\ncharlie\ndelta\necho\nfoxtrot\ngolf\nhotel\nindia\njuliet\n";
+
+    fn small_chunk_container() -> Vec<u8> {
+        let options = WriterOptions {
+            chunker: ChunkerOptions { target_chunk_size: 9, max_chunk_size: 9 },
+            ..WriterOptions::default()
+        };
+        pack_bytes(INPUT, options).expect("pack")
+    }
+
+    fn range(offset: u64, length: u64) -> VerifiedRange {
+        let start = usize::try_from(offset).expect("offset");
+        let end = start + usize::try_from(length).expect("length");
+        VerifiedRange::new(offset, length, Checksum::blake3(&INPUT[start..end]))
+    }
+
+    fn chunks_touched(entries: &[ChunkEntry], ranges: &[VerifiedRange]) -> Vec<u64> {
+        let mut ids: Vec<u64> = entries
+            .iter()
+            .filter(|entry| {
+                let chunk_end = entry.logical_offset + entry.uncompressed_size;
+                ranges.iter().any(|r| {
+                    r.length > 0 && r.offset < chunk_end && entry.logical_offset < r.offset + r.length
+                })
+            })
+            .map(|entry| entry.chunk_id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    #[test]
+    fn ranges_sharing_chunks_decode_each_touched_chunk_once() {
+        let container = small_chunk_container();
+        let reader = QztReader::open(&container).expect("open");
+        let entries = &reader.details.chunk_entries;
+        assert!(entries.len() >= 6, "fixture must span several chunks");
+
+        // Unsorted, overlapping, duplicated, touching and zero-length ranges.
+        let ranges = vec![
+            range(40, 12),
+            range(2, 5),
+            range(4, 10),
+            range(2, 5),
+            range(14, 6),
+            range(20, 0),
+            range(58, 5),
+        ];
+        let decoded = RefCell::new(Vec::new());
+        let outputs = read_ranges_verified_from_entries(
+            entries,
+            reader.details.summary.original_size,
+            &ranges,
+            |entry| {
+                decoded.borrow_mut().push(entry.chunk_id);
+                reader.decode_entry(entry)
+            },
+        )
+        .expect("batch read");
+
+        let mut decoded = decoded.into_inner();
+        decoded.sort_unstable();
+        assert_eq!(decoded, chunks_touched(entries, &ranges));
+        for (range, output) in ranges.iter().zip(&outputs) {
+            let expected = reader
+                .read_range_verified(range.offset, range.length, &range.checksum)
+                .expect("single read");
+            assert_eq!(output, &expected);
+        }
+    }
+
+    #[test]
+    fn validation_errors_return_before_any_decode() {
+        let container = small_chunk_container();
+        let reader = QztReader::open(&container).expect("open");
+        let original_size = reader.details.summary.original_size;
+        let mut wrong_empty = range(0, 0);
+        wrong_empty.checksum = Checksum::blake3(b"x");
+        let cases = [
+            (
+                VerifiedRange::new(original_size - 1, 2, Checksum::blake3(b"")),
+                QztError::LogicalRangeOutOfBounds,
+            ),
+            (VerifiedRange::new(u64::MAX, 1, Checksum::blake3(b"")), QztError::LogicalRangeOutOfBounds),
+            (wrong_empty, QztError::VerifiedChecksumMismatch),
+        ];
+        for (bad, expected) in cases {
+            let decodes = RefCell::new(0_u32);
+            let error = read_ranges_verified_from_entries(
+                &reader.details.chunk_entries,
+                original_size,
+                &[range(0, 4), bad],
+                |entry| {
+                    *decodes.borrow_mut() += 1;
+                    reader.decode_entry(entry)
+                },
+            )
+            .expect_err("batch must fail");
+            assert_eq!(error, expected);
+            assert_eq!(decodes.into_inner(), 0);
+        }
     }
 }
