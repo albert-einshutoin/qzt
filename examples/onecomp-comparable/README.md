@@ -58,12 +58,15 @@ package in `crates/onecomp-conditions/` includes the same files, so other
 harnesses can reuse the same inputs as a Git or path dependency on this
 repository; it cannot be packaged on its own:
 
-- **Corpus mode.** Every file under `--corpus` (or the file itself) with
-  visible text is one observation. Files are read verbatim, in path order,
-  with lossy UTF-8 decoding. The needle is picked by `rng.choice` from the
-  lines with at least 8 visible chars. A file with no such line uses its
-  first longest line, which can be shorter than 8 chars; one draw is still
-  consumed, as in the reference.
+- **Corpus mode.** Every file under `--corpus` (or the file itself) whose
+  text is not empty after a Python-style `str.strip()` is one observation.
+  Files are read verbatim, in path order, with lossy UTF-8 decoding. Lines
+  are split on LF with trailing CRs removed. A line is a candidate if it has
+  at least 8 Unicode code points after `strip()`; invisible non-whitespace
+  code points such as U+200B count. The needle is picked by `rng.choice` from
+  the candidates. Only if there is none, the first line with the most code
+  points is used, whatever its length; one draw is still consumed, as in the
+  reference.
 - **Generated mode.** Bodies use the reference's alphabet and place the
   `VERIFY-{seed}-{index}` marker mid-body. The marker is the needle.
 - **Corpus SHA-256.** SHA-256 over the bodies joined with NUL, as the

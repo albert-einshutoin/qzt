@@ -1,9 +1,10 @@
 //! Observation corpora under the reference benchmark's rules.
 //!
 //! Generated mode reproduces the reference trajectory bodies and `VERIFY-`
-//! markers for a seed. Corpus mode reads each file with visible text as one
-//! observation, verbatim, in path order, and samples one real line per file as
-//! its needle. Both draw from one `PyRandom(seed)` in the same order as the
+//! markers for a seed. Corpus mode reads each file whose text is not empty
+//! after a Python-style `str.strip()` as one observation, verbatim, in path
+//! order, and samples one real line per file as its needle. Lengths are counted
+//! in Unicode code points (`char`s), as Python's `len()` counts them. Both draw from one `PyRandom(seed)` in the same order as the
 //! reference, so the same seed selects the same data and needles.
 
 use std::fs;
@@ -43,7 +44,8 @@ pub struct SourceFile {
 ///
 /// Observation `i` has the needle `VERIFY-{seed}-{i:04}` and `source: None`.
 /// Its body is a prefix, the needle verbatim, then a suffix. The prefix and
-/// suffix characters are drawn with `rng.choice` from the reference alphabet;
+/// suffix characters (code points) are drawn with `rng.choice` from the
+/// reference alphabet;
 /// the needle's characters are not drawn. When `body_chars` is at least the
 /// needle's length, the prefix has `body_chars / 2 - needle_chars / 2`
 /// characters and the body has exactly `body_chars` characters; otherwise the
@@ -94,8 +96,8 @@ pub fn generated(observations: usize, body_chars: usize, seed: u64) -> Vec<Obser
 /// sampled needles) can differ there; non-UTF-8 names can also sort
 /// differently from Python.
 ///
-/// Each file is decoded lossily as UTF-8; files whose text is empty after
-/// Python's `str.strip()` are skipped. The `id` is the path relative to the
+/// Each file is decoded lossily as UTF-8; files whose text is empty after a
+/// Python-style `str.strip()` are skipped. The `id` is the path relative to the
 /// resolved `root` with `/` separators and lossy UTF-8 components, or, when
 /// `root` is a file, the file name of the resolved path (a symlink's target
 /// name, not the link's).
@@ -103,7 +105,8 @@ pub fn generated(observations: usize, body_chars: usize, seed: u64) -> Vec<Obser
 /// # Errors
 ///
 /// Returns a message when `root` cannot be resolved, a directory cannot be
-/// listed, a file cannot be read, or no file has visible text.
+/// listed, a file cannot be read, or every file is empty after a Python-style
+/// `str.strip()`.
 ///
 /// # Panics
 ///
@@ -184,10 +187,14 @@ fn relative_id(root: &Path, path: &Path) -> String {
 
 /// One real line of the body, long enough for a trigram index when possible.
 ///
-/// Lines are split on `\n` with trailing `\r` characters removed. The needle is
-/// drawn with `rng.choice` from the lines with at least 8 characters after
-/// Python's `str.strip()`; when there is none, the first longest line is
-/// returned and one draw is still consumed, as in the reference.
+/// Lines are split on `\n` with trailing `\r` characters removed. A line is a
+/// candidate if it has at least 8 Unicode code points after a Python-style
+/// `str.strip()` (Unicode `White_Space` plus U+001C..U+001F); code points that
+/// are not whitespace count even when invisible, such as U+200B. The needle is
+/// drawn with `rng.choice` from the candidates. Only when there is none, the
+/// first line with the most code points (after removing trailing `\r`, before
+/// stripping) is returned, whatever its length, and one draw is still
+/// consumed, as in the reference.
 ///
 /// # Panics
 ///
