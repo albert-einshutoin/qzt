@@ -1,5 +1,19 @@
 # QZT リリースチェックリスト
 
+## 選択した候補: pre.8（未公開）
+
+`0.1.0-pre.8` / `v0.1.0-pre.8`をmain `5c8783ec94667e5414709d3000f54db80ef64552`から
+選択しました。最終sourceは候補PRの正確なmerge SHAです。**公開していません**。
+pre.8には受理する入力を変えるreaderの破壊的変更が2件あります。`footer_checksum()`と
+QZIのsource bindingはFooter Payloadの範囲だけを対象にするため（#367）、Footer Payload
+とTrailerの間に別のbyteがあるcontainerのQZIはpre.7とpre.8の間で結び付きません。また
+宣言されたFooter Payloadのsizeを`ResourceLimits::max_index_block_size`（既定64 MiB）で
+制限します（#368）。qztが書いたcontainerはどちらの影響も受けません。
+[候補ノート](releases/v0.1.0-pre.8-candidate.ja.md)にpre.7以降の5件のPR、移行、
+受入gateを示します。受入gateは、変更しない読み取り専用の`release-candidate.yml`を
+正確なmerge SHAで手動dispatchするものです。tag、Release、crates.io公開は別判断です。
+READMEの導入先は公開済みpre.7のままです。
+
 ## 公開済みpreview: pre.7
 
 `v0.1.0-pre.7`は候補PR #363の正確なmerge SHA

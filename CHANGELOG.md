@@ -2,9 +2,47 @@
 
 ## Unreleased
 
-Future work after the published pre.7 preview belongs here.
+Future work after the selected pre.8 preview belongs here.
 
-### Changed since v0.1.0-pre.7
+## 0.1.0-pre.8 - 2026-12-14
+
+Unpublished candidate technical preview. Publication is gated on exact-source
+candidate evidence; actual Release URLs are verified separately after any
+publication. This is a GitHub binary prerelease candidate, not a crates.io
+publication. README install paths stay on the published pre.7. See the
+[candidate notes](docs/releases/v0.1.0-pre.8-candidate.md) for migration.
+
+### Breaking
+
+These two reader changes come from #367 and #368. QZT v0.1 and QZI v1/v2 bytes
+and the public Rust signatures are unchanged; both change which inputs are
+accepted. Details are under Changes.
+
+1. `footer_checksum()` and the QZI `source_qzt_footer_checksum` binding cover
+   exactly the Footer Payload, `[footer_payload_offset, footer_payload_offset +
+   footer_payload_size)` (#367). pre.7 covered everything from the Footer
+   Payload offset up to the Footer Trailer. For containers whose Footer Trailer
+   directly follows the Footer Payload, which includes every container qzt
+   writes, the two ranges are the same bytes: pre.7-built QZI sidecars open with
+   pre.8 readers and pre.8-built sidecars open with pre.7 readers. For containers
+   from other writers with bytes between the Footer Payload and the Trailer,
+   `footer_checksum()` changes, pre.8 readers reject QZI sidecars built by pre.7
+   or earlier, and pre.7 readers reject QZI sidecars built by pre.8, both with
+   `ContainerCorrupt`. Rebuild such sidecars with the reader version that will
+   open them.
+2. Readers reject a Footer Trailer that declares a Footer Payload larger than
+   `ResourceLimits::max_index_block_size` (default 64 MiB) with
+   `ResourceLimitExceeded` at open, before reading or allocating it (#368). The
+   Footer Payload is also decoded under the caller's `max_cbor_allocation`
+   (default 16 MiB) and `max_cbor_items` (default 1,000,000) instead of the
+   default CBOR limits. To accept a larger payload, raise only the limit that is
+   short and open with `QztReader::open_with_limits` or
+   `QztFileReader::open_read_at_with_limits`, for example
+   `ResourceLimits { max_index_block_size: 256 * 1024 * 1024, ..ResourceLimits::default() }`.
+   The CLI has no option for these limits and uses the defaults. qzt-written
+   Footer Payloads are a few hundred bytes and are unaffected.
+
+### Changes
 
 - `QztReader::footer_checksum()`, `QztFileReader::footer_checksum()` and the
   QZI `source_qzt_footer_checksum` binding now cover exactly the Footer

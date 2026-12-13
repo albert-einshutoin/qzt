@@ -14,7 +14,7 @@ spec.loader.exec_module(rehearsal)
 
 
 class AssemblyTagTests(unittest.TestCase):
-    def test_selected_pre7_assembly_passes_and_other_tag_fails(self):
+    def test_selected_pre8_assembly_passes_and_other_tag_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifacts, staged = root / "artifacts", root / "staged"
@@ -31,7 +31,7 @@ class AssemblyTagTests(unittest.TestCase):
                 (artifacts / name).write_text("installer")
             for name in rehearsal.ASSETS:
                 (staged / name).write_bytes((artifacts / name).read_bytes())
-            plan = {"announcement_tag": "v0.1.0-pre.7", "announcement_is_prerelease": True,
+            plan = {"announcement_tag": "v0.1.0-pre.8", "announcement_is_prerelease": True,
                     "dist_version": "0.31.0", "artifacts": {name: {} for name in rehearsal.ASSETS}}
             plan_path = artifacts / "plan-dist-manifest.json"
             plan_path.write_text(json.dumps(plan))
@@ -44,11 +44,11 @@ class AssemblyTagTests(unittest.TestCase):
                             if target == "global" or name.startswith(f"qzt-{target}.")}}
                 (artifacts / f"{target}-dist-manifest.json").write_text(json.dumps(manifest))
             with patch.object(rehearsal.subprocess, "check_output", return_value="a" * 40):
-                result = rehearsal.inspect(artifacts, staged, plan_path, "a" * 40, "v0.1.0-pre.7")
-                self.assertEqual(result["tag"], "v0.1.0-pre.7")
+                result = rehearsal.inspect(artifacts, staged, plan_path, "a" * 40, "v0.1.0-pre.8")
+                self.assertEqual(result["tag"], "v0.1.0-pre.8")
                 self.assertEqual(len(result["staged_assets"]), 13)
                 with self.assertRaisesRegex(RuntimeError, "release plan differs"):
-                    rehearsal.inspect(artifacts, staged, plan_path, "a" * 40, "v0.1.0-pre.6")
+                    rehearsal.inspect(artifacts, staged, plan_path, "a" * 40, "v0.1.0-pre.7")
 
 
 if __name__ == "__main__":
