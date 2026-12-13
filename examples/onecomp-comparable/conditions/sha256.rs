@@ -2,7 +2,7 @@
 //!
 //! qzt checksums are BLAKE3, but the reference benchmark identifies corpora
 //! with SHA-256. Computing the same digest here keeps the two runs comparable
-//! without adding a dependency for one example.
+//! without adding a dependency.
 
 use std::fmt::Write as _;
 
@@ -92,7 +92,14 @@ pub struct Sha256 {
     total_bytes: u64,
 }
 
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Sha256 {
+    /// Empty hash state.
     pub fn new() -> Self {
         Self {
             state: H0,
@@ -102,6 +109,11 @@ impl Sha256 {
         }
     }
 
+    /// Absorbs `data`; calling this with any split of the input gives the same
+    /// digest as one call with all of it. It does not panic.
+    // The only `expect` converts a `chunks_exact(64)` item to `[u8; 64]`,
+    // which cannot fail; `as_chunks` would avoid it but needs Rust 1.88.
+    #[allow(clippy::missing_panics_doc)]
     pub fn update(&mut self, mut data: &[u8]) {
         self.total_bytes = self.total_bytes.wrapping_add(data.len() as u64);
         if self.buffered > 0 {
@@ -125,6 +137,7 @@ impl Sha256 {
         self.buffered = rest.len();
     }
 
+    /// Lowercase hexadecimal digest (64 characters) of everything absorbed.
     pub fn finish_hex(mut self) -> String {
         let bit_len = self.total_bytes.wrapping_mul(8);
         let mut padding = vec![0x80_u8];
@@ -184,40 +197,9 @@ impl Sha256 {
     }
 }
 
-/// One-shot hex digest.
+/// One-shot lowercase hexadecimal SHA-256 digest of `data`.
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(data);
     hasher.finish_hex()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Sha256, sha256_hex};
-
-    #[test]
-    fn matches_fips_180_vectors() {
-        assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            sha256_hex(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert_eq!(
-            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-        );
-    }
-
-    #[test]
-    fn streaming_updates_match_one_shot() {
-        let data: Vec<u8> = (0..1000_u32).map(|i| (i % 251) as u8).collect();
-        let mut hasher = Sha256::new();
-        for piece in data.chunks(37) {
-            hasher.update(piece);
-        }
-        assert_eq!(hasher.finish_hex(), sha256_hex(&data));
-    }
 }

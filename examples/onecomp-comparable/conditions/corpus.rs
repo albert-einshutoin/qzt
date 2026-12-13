@@ -1,9 +1,10 @@
 //! Observation corpora under the reference benchmark's rules.
 //!
 //! Generated mode reproduces the reference trajectory bodies and `VERIFY-`
-//! markers for a seed. Corpus mode reads each file with visible text as one
-//! observation, verbatim, in path order, and samples one real line per file as
-//! its needle. Both draw from one `PyRandom(seed)` in the same order as the
+//! markers for a seed. Corpus mode reads each file whose text is not empty
+//! after a Python-style `str.strip()` as one observation, verbatim, in path
+//! order, and samples one real line per file as its needle. Lengths are counted
+//! in Unicode code points (`char`s), as Python's `len()` counts them. Both draw from one `PyRandom(seed)` in the same order as the
 //! reference, so the same seed selects the same data and needles.
 
 use std::fs;
@@ -16,6 +17,7 @@ const ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz0123456789 日本語 λ→✓\
 const SCENARIOS: [&str; 5] = ["build", "test", "inspect", "search", "trace"];
 const MIN_NEEDLE_CHARS: usize = 8;
 
+/// One observation: the text to archive and the needle to find in it.
 pub struct Observation {
     /// Stable identifier: the relative file path, or the generated command.
     pub id: String,
@@ -27,12 +29,32 @@ pub struct Observation {
     pub source: Option<SourceFile>,
 }
 
+/// Facts about the file an observation was read from.
 pub struct SourceFile {
+    /// File length in bytes.
     pub bytes: u64,
+    /// Lowercase hexadecimal SHA-256 of the raw file bytes.
     pub sha256: String,
+    /// Whether the file was not valid UTF-8, so `body` replaced invalid bytes
+    /// with U+FFFD.
     pub lossy_decoded: bool,
 }
 
+/// The reference generator's synthetic observations.
+///
+/// Observation `i` has the needle `VERIFY-{seed}-{i:04}` and `source: None`.
+/// Its body is a prefix, the needle verbatim, then a suffix. The prefix and
+/// suffix characters (code points) are drawn with `rng.choice` from the
+/// reference alphabet;
+/// the needle's characters are not drawn. When `body_chars` is at least the
+/// needle's length, the prefix has `body_chars / 2 - needle_chars / 2`
+/// characters and the body has exactly `body_chars` characters; otherwise the
+/// prefix and suffix are empty and the body is the needle alone.
+///
+/// # Panics
+///
+/// Panics with a capacity overflow when `observations` Observation values
+/// cannot be allocated in one `Vec`, for example `observations == usize::MAX`.
 pub fn generated(observations: usize, body_chars: usize, seed: u64) -> Vec<Observation> {
     let alphabet: Vec<char> = ALPHABET.chars().collect();
     let mut rng = PyRandom::new(seed);
@@ -58,6 +80,38 @@ pub fn generated(observations: usize, body_chars: usize, seed: u64) -> Vec<Obser
         .collect()
 }
 
+/// Observations read from a file or a directory tree.
+///
+/// `root` is resolved with [`fs::canonicalize`] first, so a symlinked `root`
+/// is replaced by its target. A directory is walked recursively without
+/// following directory symlinks; file symlinks are followed. An entry is taken
+/// only if [`Path::is_file`] is true; entries that are not regular files after
+/// following symlinks, including broken symlinks and entries whose metadata
+/// cannot be read, are skipped rather than reported as errors.
+///
+/// Files are ordered component by component, comparing each name's bytes.
+/// For UTF-8 names on Unix this is the code-point order of Python's
+/// `sorted(Path.rglob("*"))`. It is case-sensitive, whereas `CPython` on
+/// Windows compares paths case-insensitively, so the order (and with it the
+/// sampled needles) can differ there; non-UTF-8 names can also sort
+/// differently from Python.
+///
+/// Each file is decoded lossily as UTF-8; files whose text is empty after a
+/// Python-style `str.strip()` are skipped. The `id` is the path relative to the
+/// resolved `root` with `/` separators and lossy UTF-8 components, or, when
+/// `root` is a file, the file name of the resolved path (a symlink's target
+/// name, not the link's).
+///
+/// # Errors
+///
+/// Returns a message when `root` cannot be resolved, a directory cannot be
+/// listed, a file cannot be read, or every file is empty after a Python-style
+/// `str.strip()`.
+///
+/// # Panics
+///
+/// Panics if one file has more than `u32::MAX` needle candidates (see
+/// [`sample_needle`]).
 pub fn from_path(root: &Path, seed: u64) -> Result<Vec<Observation>, String> {
     let root = fs::canonicalize(root).map_err(|e| format!("cannot open corpus: {e}"))?;
     let files = if root.is_file() {
@@ -92,8 +146,10 @@ pub fn from_path(root: &Path, seed: u64) -> Result<Vec<Observation>, String> {
     Ok(items)
 }
 
-/// Recursive regular files, ordered like Python's `sorted(Path.rglob("*"))`:
-/// component-wise, by code point. Directory symlinks are not followed.
+/// Recursive regular files, ordered component-wise by name bytes (see
+/// [`from_path`] for how this relates to Python's order). Directory symlinks
+/// are not followed; metadata errors make an entry count as neither a file
+/// nor a directory, so it is skipped.
 fn files_in_path_order(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut pending = vec![root.to_path_buf()];
     let mut files = Vec::new();
@@ -130,6 +186,19 @@ fn relative_id(root: &Path, path: &Path) -> String {
 }
 
 /// One real line of the body, long enough for a trigram index when possible.
+///
+/// Lines are split on `\n` with trailing `\r` characters removed. A line is a
+/// candidate if it has at least 8 Unicode code points after a Python-style
+/// `str.strip()` (Unicode `White_Space` plus U+001C..U+001F); code points that
+/// are not whitespace count even when invisible, such as U+200B. The needle is
+/// drawn with `rng.choice` from the candidates. Only when there is none, the
+/// first line with the most code points (after removing trailing `\r`, before
+/// stripping) is returned, whatever its length, and one draw is still
+/// consumed, as in the reference.
+///
+/// # Panics
+///
+/// Panics if `body` has more than `u32::MAX` candidate lines.
 pub fn sample_needle(body: &str, rng: &mut PyRandom) -> String {
     let lines: Vec<&str> = body
         .split('\n')
@@ -169,38 +238,4 @@ pub fn corpus_sha256(items: &[Observation]) -> String {
         hasher.update(item.body.as_bytes());
     }
     hasher.finish_hex()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{corpus_sha256, generated, sample_needle};
-    use crate::pyrandom::PyRandom;
-
-    // Expected values were produced by the reference generator under CPython 3.13.
-    #[test]
-    fn generated_bodies_match_the_reference_generator() {
-        let items = generated(3, 100, 7);
-        assert!(items.iter().all(|item| item.body.chars().count() == 100));
-        assert!(
-            items[0]
-                .body
-                .starts_with("ujzλde8gx日d6ncf10epf91d ho  日d 日zdoc9is0j8h VERIFY-7-0000")
-        );
-        assert_eq!(items[1].needle, "VERIFY-7-0001");
-        assert_eq!(items[2].id, "inspect workspace/component_2.txt --attempt 2");
-        assert_eq!(
-            corpus_sha256(&items),
-            "a801e27487a99b7ffc2add81ae4829ddbc3b527357aa50d30b45073edd853fe8"
-        );
-    }
-
-    #[test]
-    fn needles_skip_short_lines_and_keep_python_choice_order() {
-        let body = "short\r\n  pad  \nfirst long line\nsecond long line\n";
-        let mut rng = PyRandom::new(20_260_829);
-        let first = sample_needle(body, &mut rng);
-        assert!(first == "first long line" || first == "second long line");
-        let mut rng = PyRandom::new(1);
-        assert_eq!(sample_needle("a\nbb\ncc\n", &mut rng), "bb");
-    }
 }
