@@ -4,6 +4,17 @@
 
 Future work after the selected pre.7 preview belongs here.
 
+### Documentation
+
+- Correct the pre.7 entry for `documents()` and `document(doc_id)` (#354,
+  PR #358). `documents()` returns entries in stored (caller-supplied) order,
+  not sorted by `logical_offset`, and ranges may overlap. Open checks only the
+  Document Index block (block checksum, schema, container binding and unique
+  ids), not each entry's ranges, line coordinates, `doc_id_hash` or
+  `checksum`; use `verify(VerifyLevel::Deep)` or `read_range_verified` before
+  trusting them from an untrusted container. No content chunk is read or
+  decoded. Docs and tests only: behavior is unchanged.
+
 ## 0.1.0-pre.7 - 2026-12-13
 
 Unpublished candidate technical preview. Publication is gated on exact-source
