@@ -107,7 +107,7 @@ section を使う前に、reader は次を検証しなければなりません�
 2. `source_format_version` が `[0, 1]` であること。それ以外は拒否（`UnsupportedVersion`）。
 3. `source_container_id` が紐づくコンテナの `container_id` と一致すること。
 4. `source_original_checksum` が紐づくコンテナ metadata の `original_checksum` と一致すること。
-5. `source_qzt_footer_checksum` が、紐づくコンテナの Footer Payload（固定 trailer を除く footer バイト列）の BLAKE3-256 と一致すること。
+5. `source_qzt_footer_checksum` が、紐づくコンテナの Footer Payload の BLAKE3-256 と一致すること。対象は Footer Trailer が示す `[footer_payload_offset, footer_payload_offset + footer_payload_size)` のバイト列だけです（Core Spec §6.1）。この値は Footer Trailer の `footer_payload_checksum_blake3` と同じです。この範囲の外のバイト（Footer Payload と Footer Trailer のあいだのバイトや、writer が Footer Payload の後ろに置いたブロック）は紐づけに含みません。
 
 不一致は sidecar を拒否します（`ContainerIdMismatch` または `ContainerCorrupt`）。Core の read/export/verify には影響しません。
 

@@ -105,7 +105,7 @@ Before any section is used, readers MUST validate:
 2. `source_format_version` is exactly `[0, 1]`. Any other pair is rejected (`UnsupportedVersion`).
 3. `source_container_id` equals the bound container's `container_id`.
 4. `source_original_checksum` equals the bound container metadata `original_checksum`.
-5. `source_qzt_footer_checksum` equals BLAKE3-256 of the bound container Footer Payload (footer bytes excluding the fixed trailer).
+5. `source_qzt_footer_checksum` equals BLAKE3-256 of the bound container Footer Payload: exactly the bytes `[footer_payload_offset, footer_payload_offset + footer_payload_size)` named by the Footer Trailer (Core Spec §6.1). This is the same value as the Footer Trailer's `footer_payload_checksum_blake3`. Bytes outside that range, including any bytes between the Footer Payload and the Footer Trailer and any blocks a writer places after the Footer Payload, are not part of the binding.
 
 Any mismatch MUST reject the sidecar (`ContainerIdMismatch` or `ContainerCorrupt`). It MUST NOT alter Core read/export/verify behavior.
 
