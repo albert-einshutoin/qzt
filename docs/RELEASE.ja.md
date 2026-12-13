@@ -2,14 +2,14 @@
 
 ## 選択した候補: pre.7（未公開）
 
-`0.1.0-pre.7` / `v0.1.0-pre.7`をmain `0c7ae889a1db625c187abcd61c29468868d777d0`から
+`0.1.0-pre.7` / `v0.1.0-pre.7`をmain `ca574af400098f9bb0e6ff3e309088e129f58a5b`から
 選択しました。最終sourceは候補PRの正確なmerge SHAです。**公開していません**。
 pre.7には#344（PR #345）によるlibraryの破壊的変更が6件あります。compile時の
 API変更4件（新しい`ReleaseBenchmarkOptions::index_build_limits` fieldを含む）、
 pre.6で受け付けた入力を拒否しうるindex構築の既定上限、`RawNgramIndex::from_parts`
 とメモリ版`QziSidecar::open`によるn-gram幅0の拒否です。幅0の拒否は上限を
 上げても元に戻りません。
-[候補ノート](releases/v0.1.0-pre.7-candidate.ja.md)にpre.6以降の13件のPR、
+[候補ノート](releases/v0.1.0-pre.7-candidate.ja.md)にpre.6以降の14件のPR、
 移行例、受入gateを示します。受入gateは、変更しない読み取り専用の
 `release-candidate.yml`を正確なmerge SHAで手動dispatchするものです。
 tag、Release、crates.io公開は別判断です。READMEの導入先は公開済みpre.6のままです。

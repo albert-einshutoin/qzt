@@ -36,9 +36,16 @@ inputs are accepted.
    distinct key bytes, 128 MiB encoded bytes). Token and n-gram builds, QZI
    builds, `run_release_benchmark`, transient `qzt search` and
    `qzt sidecar-rebuild` return `ResourceLimitExceeded` (CLI exit 1) when any
-   limit is exceeded, including for inputs that pre.6 accepted. With every
-   limit set to `u64::MAX` (CLI: `18446744073709551615`), a check fails only if
-   its running total overflows `u64`.
+   limit is exceeded, including for inputs that pre.6 accepted. Per index,
+   `max_granules` is a direct comparison of the granule id or count;
+   `max_distinct_keys` is a running total in source builds and a direct count
+   comparison in `from_parts`; `max_posting_ids` is a running total;
+   `max_key_bytes` is a direct comparison per key in source builds plus a
+   running total of distinct key bytes; `max_encoded_bytes` is two separate
+   running totals (posting-list bytes in `from_parts`, estimated QZI section
+   bytes in QZI construction). With every limit set to `u64::MAX` (CLI:
+   `18446744073709551615`), no direct comparison can fail and a running total
+   fails only if it, or a size added to it, overflows `u64`.
 6. `RawNgramIndex::from_parts` now rejects `n = 0` with
    `ResourceLimitExceeded`; pre.6 accepted it. Because in-memory
    `QziSidecar::open` / `open_with_limits` rebuild the index through
@@ -119,6 +126,14 @@ inputs are accepted.
 - Add the `examples/gib-scale-evaluation` record (PR #351): preparation,
   search, grounded answers and source restore on 1,181,143,804 bytes of raw
   text (23,743 articles). Evaluation record only; no product change.
+- Move macOS release jobs to supported runner images (PR #364): the
+  `macos-14` image is retired, so the aarch64-apple-darwin jobs of the
+  candidate and published-verification workflows and the candidate
+  compatibility job run on `macos-15`, and `dist-workspace.toml` pins
+  aarch64-apple-darwin builds to `macos-15`. The release and candidate
+  workflows and the Linux cargo-dist installer create `~/.cargo/bin` before
+  installing cargo-dist. CI and release tooling only; no library, CLI JSON or
+  container byte change.
 - Update the zstd crates compiled into the qzt binaries to the minimum
   versions that clear the OSV advisories reported against them (PR #352): zstd
   0.13.3 → 0.13.4, zstd-safe 7.2.4 → 7.4.0 and zstd-sys 2.0.16 → 2.1.2, which

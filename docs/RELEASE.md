@@ -3,14 +3,14 @@
 ## Selected candidate: pre.7 (unpublished)
 
 `0.1.0-pre.7` / `v0.1.0-pre.7` is selected from main
-`0c7ae889a1db625c187abcd61c29468868d777d0`; the final source is the exact merge SHA
+`ca574af400098f9bb0e6ff3e309088e129f58a5b`; the final source is the exact merge SHA
 of the candidate PR. It is **not published**. pre.7 contains six breaking library
 changes from #344 (PR #345): four compile-time API changes (including the new
 `ReleaseBenchmarkOptions::index_build_limits` field), default index-construction
 limits that can reject inputs pre.6 accepted, and rejection of n-gram width 0 by
 `RawNgramIndex::from_parts` and in-memory `QziSidecar::open`, which raising the
 limits does not restore. The [candidate notes](releases/v0.1.0-pre.7-candidate.md)
-list the 13 PRs since pre.6, migration examples and the acceptance gate: the
+list the 14 PRs since pre.6, migration examples and the acceptance gate: the
 unchanged read-only `release-candidate.yml` dispatched with the exact merge SHA.
 Tag, Release and crates.io publication stay separate decisions. README install
 paths remain on published pre.6.
