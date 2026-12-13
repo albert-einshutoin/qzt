@@ -180,7 +180,7 @@ fn candidate_workflow_builds_exact_unpublished_source_on_native_runners() {
     assert!(CANDIDATE_WORKFLOW.contains("--build-env \"$BUILD_ENV_NAME\""));
     assert!(CANDIDATE_WORKFLOW.contains("retention-days: 14"));
     for (target, runner) in [
-        ("aarch64-apple-darwin", "macos-14"),
+        ("aarch64-apple-darwin", "macos-15"),
         ("x86_64-apple-darwin", "macos-15-intel"),
         ("x86_64-unknown-linux-gnu", "ubuntu-22.04"),
         ("x86_64-pc-windows-msvc", "windows-2022"),
@@ -234,7 +234,7 @@ fn published_release_verification_keeps_product_and_verifier_separate() {
     assert!(PUBLISHED_WORKFLOW.contains("--smoke-profile public-workflow-v1"));
     assert!(PUBLISHED_WORKFLOW.contains("retention-days: 14"));
     for (target, runner) in [
-        ("aarch64-apple-darwin", "macos-14"),
+        ("aarch64-apple-darwin", "macos-15"),
         ("x86_64-apple-darwin", "macos-15-intel"),
         ("x86_64-unknown-linux-gnu", "ubuntu-22.04"),
         ("x86_64-pc-windows-msvc", "windows-2022"),

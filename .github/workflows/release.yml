@@ -80,6 +80,7 @@ jobs:
           actual="$(shasum -a 256 "${archive}" | awk '{ print $1 }')"
           test "${DIST_SHA256}" = "${actual}"
           tar -xJf "${archive}" -C "${RUNNER_TEMP}"
+          install -d -m 0755 "${HOME}/.cargo/bin"
           install -m 0755 "${RUNNER_TEMP}/${DIST_ARCHIVE%.tar.xz}/dist" "${HOME}/.cargo/bin/dist"
       - name: Cache dist
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -170,6 +171,7 @@ jobs:
           actual="$(shasum -a 256 "${path}" | awk '{ print $1 }')"
           test "${expected}" = "${actual}"
           tar -xJf "${path}" -C "${RUNNER_TEMP}"
+          install -d -m 0755 "${HOME}/.cargo/bin"
           install -m 0755 "${RUNNER_TEMP}/${archive%.tar.xz}/dist" "${HOME}/.cargo/bin/dist"
       - name: Install digest-pinned dist (Windows)
         if: runner.os == 'Windows'

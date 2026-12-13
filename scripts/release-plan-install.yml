@@ -19,4 +19,5 @@
           actual="$(shasum -a 256 "${archive}" | awk '{ print $1 }')"
           test "${DIST_SHA256}" = "${actual}"
           tar -xJf "${archive}" -C "${RUNNER_TEMP}"
+          install -d -m 0755 "${HOME}/.cargo/bin"
           install -m 0755 "${RUNNER_TEMP}/${DIST_ARCHIVE%.tar.xz}/dist" "${HOME}/.cargo/bin/dist"
