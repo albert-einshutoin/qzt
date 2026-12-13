@@ -432,7 +432,21 @@ impl QztReader {
         &self.details
     }
 
-    pub(crate) fn footer_checksum(&self) -> Result<Checksum> {
+    /// BLAKE3 checksum of this container's Footer Payload range,
+    /// `[footer_payload_offset, file_len - footer_trailer_len)`.
+    ///
+    /// This is the value a QZI sidecar built from this container stores in
+    /// `source_qzt_footer_checksum`, and it equals the checksum in the Footer
+    /// Trailer that [`open`](Self::open) already verified. Use it to bind a
+    /// derived artifact to this container the way sidecars do.
+    ///
+    /// Scope: only the Footer Payload bytes are hashed. That payload records
+    /// the Index Root and metadata block references (offset, size, checksum)
+    /// and the final file size, but this value is **not** a hash of the whole
+    /// container and does not by itself prove any other byte of it.
+    ///
+    /// The range is hashed again on each call; it is not cached.
+    pub fn footer_checksum(&self) -> Result<Checksum> {
         let end = self
             .bytes
             .len()
@@ -723,9 +737,22 @@ impl<R: ReadAt> QztFileReader<R> {
         &self.details
     }
 
-    /// BLAKE3 checksum of the footer payload region, streamed with a bounded
-    /// buffer. Used to bind search sidecars to this exact container.
-    pub(crate) fn footer_checksum(&self) -> Result<Checksum> {
+    /// BLAKE3 checksum of this container's Footer Payload range,
+    /// `[footer_payload_offset, file_len - footer_trailer_len)`.
+    ///
+    /// This is the value a QZI sidecar built from this container stores in
+    /// `source_qzt_footer_checksum`. While the source is unchanged since
+    /// opening, it equals the Footer Trailer checksum verified at open. Use it
+    /// to bind a derived artifact to this container the way sidecars do.
+    ///
+    /// Scope: only the Footer Payload bytes are hashed. That payload records
+    /// the Index Root and metadata block references (offset, size, checksum)
+    /// and the final file size, but this value is **not** a hash of the whole
+    /// container and does not by itself prove any other byte of it.
+    ///
+    /// The range is re-read from the source and hashed with a bounded buffer
+    /// on each call; it is not cached. Read errors are returned as `Err`.
+    pub fn footer_checksum(&self) -> Result<Checksum> {
         let end = self
             .len
             .checked_sub(FOOTER_TRAILER_LEN as u64)
@@ -1612,5 +1639,31 @@ mod document_accessor_tests {
             find_document(&reader.details, "ghost"),
             Err(QztError::DocumentNotFound)
         );
+    }
+}
+
+#[cfg(test)]
+mod footer_checksum_tests {
+    use super::*;
+    use crate::fixed::FooterTrailer;
+    use crate::writer::{WriterOptions, pack_bytes};
+
+    #[test]
+    fn both_readers_return_the_trailer_checksum_verified_at_open() {
+        let container = pack_bytes(b"footer\nidentity\n", WriterOptions::default()).expect("pack");
+        let trailer = FooterTrailer::decode(&container[container.len() - FOOTER_TRAILER_LEN..])
+            .expect("decode trailer");
+
+        let in_memory = QztReader::open(&container)
+            .expect("open in-memory")
+            .footer_checksum()
+            .expect("in-memory checksum");
+        let file = QztFileReader::open_read_at(container.as_slice(), container.len() as u64)
+            .expect("open read_at")
+            .footer_checksum()
+            .expect("read_at checksum");
+
+        assert_eq!(in_memory.value, trailer.footer_payload_checksum_blake3);
+        assert_eq!(file, in_memory);
     }
 }
