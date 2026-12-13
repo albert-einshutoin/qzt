@@ -248,12 +248,12 @@ fn both_readmes_offer_installer_checksum_and_source_fallback_paths() {
             "## Install",
             "cargo install qzt --version 0.1.0 --locked",
             "qzt-installer.sh",
-            "v0.1.0-pre.6",
+            "v0.1.0-pre.7",
             ".sha256",
             "set -eu",
             "shasum -a 256",
             "Get-FileHash -Algorithm SHA256",
-            "cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.6 --locked",
+            "cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.7 --locked",
             "docs/guides/examples/smoke-pre5-release-tour.sh",
         ] {
             assert!(
@@ -297,7 +297,7 @@ fn published_release_verification_keeps_product_and_verifier_separate() {
     assert!(PUBLISHED_VERIFIER.contains("candidate.checksum_matches(archive, sidecar)"));
     assert!(PUBLISHED_VERIFIER.contains("candidate.run_smoke(binary, smoke_work"));
     assert!(PUBLISHED_VERIFIER.contains("VERSION = \"qzt 0.1.0-pre.3\""));
-    assert!(PUBLISHED_WORKFLOW.contains("PRODUCT_SHA: 0c8110e6b6e08513b4def3f636b5b79d068e275f"));
+    assert!(PUBLISHED_WORKFLOW.contains("PRODUCT_SHA: 6cd31d2926f8b84f8ff34746272643c95f402733"));
     assert!(PUBLISHED_WORKFLOW.contains("RELEASE_RUN_ID: ${{ inputs.release_run_id }}"));
     assert!(PUBLISHED_VERIFIER.contains("candidate.check_source_archive_commit"));
     assert!(CI_WORKFLOW.contains("python -m unittest discover -s scripts"));

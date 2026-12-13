@@ -141,5 +141,5 @@ posting16Mを明示した10 MiB小controlは成功し、before QZI bytes/検索�
 完全検証の再実行は`make check`、`cargo package --allow-dirty --locked`。
 歴史的local MSRVはSDK27/TAPIで失敗し、installed SDK15.2をそのcommandだけに指定して成功した。
 これは当時のhost条件であり、Linuxのhosted MSRV結果と混同しない。
-公開Rust/API移行と保証しないRSS範囲は[契約](../QZT_v0.1_Memory_Guarantees.md#index-construction-admission-unreleased)を参照。
+公開Rust/API移行と保証しないRSS範囲は[契約](../QZT_v0.1_Memory_Guarantees.md#index-construction-admission-pre7)を参照。
 G3全体、第三者検証、production-ready、release公開はこの納品の対象外である。

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Future work after the published pre.7 preview belongs here.
+
 ### Changed since v0.1.0-pre.7
 
 - `QztReader::footer_checksum()`, `QztFileReader::footer_checksum()` and the
@@ -56,13 +58,20 @@
   accessors themselves read and decode no content chunk. Docs and tests only:
   behavior is unchanged.
 
+### Release records
+
+- Record the verification of the published pre.7 and keep its evidence in Git:
+  `verify-published-release.yml` now checks the actual v0.1.0-pre.7 Release URLs
+  on all four native targets, and the candidate and published JSON records are
+  stored under `docs/releases/raw/pre7/`. README, CLI reference and guides point
+  to the published pre.7. No library, CLI or format change.
+
 ## 0.1.0-pre.7 - 2026-12-13
 
-Unpublished candidate technical preview. Publication is gated on exact-source
-candidate evidence; actual Release URLs are verified separately after any
-publication. This is a GitHub binary prerelease candidate, not a crates.io
-publication. See the [candidate notes](docs/releases/v0.1.0-pre.7-candidate.md)
-for migration examples.
+Technical preview. The exact-source candidate and the actual Release URL checks
+passed on all four native targets; see the [published record](docs/releases/v0.1.0-pre.7-published.md).
+This is a GitHub binary prerelease, not a crates.io publication. See the
+[candidate notes](docs/releases/v0.1.0-pre.7-candidate.md) for migration examples.
 
 ### Breaking
 
@@ -209,7 +218,7 @@ inputs are accepted.
 
 These changes are local source work after published pre.6; the public pre.6
 binary does not have the new construction options. See
-[the construction contract](docs/QZT_v0.1_Memory_Guarantees.md#index-construction-admission-unreleased).
+[the construction contract](docs/QZT_v0.1_Memory_Guarantees.md#index-construction-admission-pre7).
 
 ## 0.1.0-pre.6 - 2026-10-05
 

@@ -56,7 +56,7 @@ Complete struct literals need the new fields; use struct update syntax or set
 them explicitly. Larger valid queries and source lines require explicit
 limits. These are Rust API changes; QZT/QZI on-disk bytes are unchanged.
 
-### Unreleased construction budgets
+### pre.7 construction budgets
 
 `TokenIndexBuildOptions` and `NgramIndexBuildOptions` now require `limits:
 IndexBuildLimits` in complete literals; use `..Default::default()` where suitable.
@@ -70,7 +70,7 @@ This is a preview source break while `publish=false`, with existing repository
 callers migrated in the same change. It does not add a compatibility path inside
 the builder. Public pre.6 binaries are unaffected.
 
-The [budget contract](QZT_v0.1_Memory_Guarantees.md#index-construction-admission-unreleased)
+The [budget contract](QZT_v0.1_Memory_Guarantees.md#index-construction-admission-pre7)
 defines inclusive defaults, zero, overflow, pre-growth checks and the excluded
 RSS/capacity ranges. Default admission is narrower; callers may set explicit
 larger limits at their own resource budget. Reader/query acceptance and serialized

@@ -2,8 +2,8 @@
 
 [日本語](public-workflow.ja.md)
 
-The published context-enabled preview is **v0.1.0-pre.6**, from product source
-`0c8110e6b6e08513b4def3f636b5b79d068e275f`. The [actual Release URL verification](../releases/v0.1.0-pre.6-published.md)
+The published context-enabled preview is **v0.1.0-pre.7**, from product source
+`6cd31d2926f8b84f8ff34746272643c95f402733`. The [actual Release URL verification](../releases/v0.1.0-pre.7-published.md)
 passed the C4 profile on all four native targets, including native Windows
 PowerShell installation. The literal README/guide PowerShell commands also
 passed natively on Windows. No source checkout or Rust build is needed.
@@ -69,7 +69,7 @@ tiny fixture, not a recommended comparison for large inputs.
 
 ## Full context workflow
 
-Use the exact pre.6 binary installed above. The real Release assets passed W3. Context is mandatory.
+Use the exact pre.7 binary installed above. The real Release assets passed the published-asset check. Context is mandatory.
 
 POSIX requires `jq` and Python 3 in addition to the tools above. Start with the
 verified context-enabled `QZT_BIN` and run:
@@ -150,4 +150,4 @@ For engineers, the [C4 extracted-binary smoke](public-workflow-smoke.md)
 checks the fixed profile with expected binary hash/version, golden vectors
 and fresh JSON evidence. Candidate checks run all four native targets and the
 Windows PowerShell installer; their results do not establish public availability.
-W3 repeated the same profile on the real Release URLs; see the published record above.
+The published-asset verifier repeated the same profile on the real Release URLs; see the published record above.
