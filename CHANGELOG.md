@@ -183,7 +183,7 @@ inputs are accepted.
 
 These changes are local source work after published pre.6; the public pre.6
 binary does not have the new construction options. See
-[the construction contract](docs/QZT_v0.1_Memory_Guarantees.md#index-construction-admission-unreleased).
+[the construction contract](docs/QZT_v0.1_Memory_Guarantees.md#index-construction-admission-pre7).
 
 ## 0.1.0-pre.6 - 2026-10-05
 

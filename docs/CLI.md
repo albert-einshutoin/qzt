@@ -409,7 +409,7 @@ a usage error because that path does not build an index.
 Default acceptance is narrower. These are logical structure/encoded phase
 budgets, not an RSS guarantee: allocator capacity, BTree nodes, decoded chunks,
 line carry, normalized-token scratch and QZI header/manifest are excluded. See
-the [construction contract](QZT_v0.1_Memory_Guarantees.md#index-construction-admission-unreleased).
+the [construction contract](QZT_v0.1_Memory_Guarantees.md#index-construction-admission-pre7).
 
 Build a QZI sidecar. Options are `--index token|ngram` (default token),
 `--ngram <N>` (default 3), `--max-line-bytes <N|NKiB|NMiB|NGiB>`

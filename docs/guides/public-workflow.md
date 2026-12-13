@@ -150,4 +150,4 @@ For engineers, the [C4 extracted-binary smoke](public-workflow-smoke.md)
 checks the fixed profile with expected binary hash/version, golden vectors
 and fresh JSON evidence. Candidate checks run all four native targets and the
 Windows PowerShell installer; their results do not establish public availability.
-W3 repeated the same profile on the real Release URLs; see the published record above.
+The published-asset verifier repeated the same profile on the real Release URLs; see the published record above.

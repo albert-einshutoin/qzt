@@ -145,4 +145,4 @@ QZTを保持してdeep verifyし、`sidecar-rebuild`で別のQZIを明示的に�
 Engineering向けの[C4展開済みbinary smoke](public-workflow-smoke.md)は期待hash/version、
 golden vector、新しいJSON証拠fileを要求します。macOS ARM64のmain build証拠は
 公開release証拠とは別です。このguideのcandidateは4 native targetとWindows PowerShell installerで確認し、
-W3で実Release URLから同じprofileを再実行し成功しました。candidate結果は公開到達性の証拠ではありません。
+公開物検証で実Release URLから同じprofileを再実行し成功しました。candidate結果は公開到達性の証拠ではありません。

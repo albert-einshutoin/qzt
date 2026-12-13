@@ -90,10 +90,10 @@ independent `incomplete_reason` describes index/query semantic incompleteness.
 `index_coverage_verified` is currently false even when the declaration is true.
 Adjacent token-boundary reads use the same logical and physical budgets.
 
-## Index construction admission (Unreleased)
+## Index construction admission (pre.7)
 
-Added after public pre.6. These source APIs/options are absent from the public
-pre.6 binary. One `IndexBuildLimits` applies to token and Unicode-scalar n-gram
+Shipped in v0.1.0-pre.7. These source APIs/options are absent from pre.6 and
+earlier public binaries. One `IndexBuildLimits` applies to token and Unicode-scalar n-gram
 construction through `build_from_container`, `build_from_file`, transient CLI
 search, QZI default memory/file builders and the custom sidecar builder.
 No raw-scan or alternate-builder fallback occurs on refusal.

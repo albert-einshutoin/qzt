@@ -250,7 +250,7 @@ pre.7の構築optionはtoken/ngramの両方に適用します。`--sidecar`と�
 保持数/byteの増加とencodingより前に拒否し、部分indexへfallbackしません。
 既定予算で以前受理した入力を拒否する場合があります。Vec容量・BTree/allocator・
 Reader decoded chunk・line carry・token scratch・QZI header/manifest・全RSSはこの予算の
-対象外です。[構築契約](QZT_v0.1_Memory_Guarantees.md#index-construction-admission-unreleased)を確認してください。
+対象外です。[構築契約](QZT_v0.1_Memory_Guarantees.md#index-construction-admission-pre7)を確認してください。
 candidate・logical/physical decode・結果上限は検証済みhitだけを含む理由付きcapです。
 課金単位と判定位置は[budget表](QZT_v0.1_Memory_Guarantees.md#search-and-index-build-budgets)を参照してください。
 
