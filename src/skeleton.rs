@@ -31,6 +31,10 @@ pub struct SkeletonDetails {
     pub metadata: Metadata,
     pub footer_payload: FooterPayload,
     pub footer_payload_offset: u64,
+    /// BLAKE3-256 of the Footer Payload range
+    /// `[footer_payload_offset, footer_payload_offset + footer_payload_size)`,
+    /// checked against the Footer Trailer digest at open.
+    pub footer_payload_checksum: Checksum,
     pub dictionaries: Vec<DictionaryEntry>,
     pub dense_line_index: Option<DenseLineIndex>,
     pub document_index: Option<DocumentIndex>,
@@ -164,7 +168,8 @@ pub fn open_skeleton_details_with_limits(
         bytes,
         PhysicalRange::new(trailer.footer_payload_offset, trailer.footer_payload_size),
     )?;
-    if Checksum::blake3(footer_payload_bytes).value != trailer.footer_payload_checksum_blake3 {
+    let footer_payload_checksum = Checksum::blake3(footer_payload_bytes);
+    if footer_payload_checksum.value != trailer.footer_payload_checksum_blake3 {
         return Err(QztError::FooterChecksumMismatch);
     }
 
@@ -264,6 +269,7 @@ pub fn open_skeleton_details_with_limits(
         metadata,
         footer_payload,
         footer_payload_offset: trailer.footer_payload_offset,
+        footer_payload_checksum,
         dictionaries,
         dense_line_index,
         document_lookup: build_document_lookup(document_index.as_ref()),
@@ -300,7 +306,8 @@ pub fn open_skeleton_details_read_at<R: ReadAt>(
         final_file_size,
         PhysicalRange::new(trailer.footer_payload_offset, trailer.footer_payload_size),
     )?;
-    if Checksum::blake3(&footer_payload_bytes).value != trailer.footer_payload_checksum_blake3 {
+    let footer_payload_checksum = Checksum::blake3(&footer_payload_bytes);
+    if footer_payload_checksum.value != trailer.footer_payload_checksum_blake3 {
         return Err(QztError::FooterChecksumMismatch);
     }
 
@@ -414,6 +421,7 @@ pub fn open_skeleton_details_read_at<R: ReadAt>(
         metadata,
         footer_payload,
         footer_payload_offset: trailer.footer_payload_offset,
+        footer_payload_checksum,
         dictionaries,
         dense_line_index,
         document_lookup: build_document_lookup(document_index.as_ref()),

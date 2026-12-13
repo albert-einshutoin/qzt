@@ -1,5 +1,9 @@
 //! Public `footer_checksum()` on `QztReader` and `QztFileReader` (#355).
 //!
+//! Since #360 the value is BLAKE3 of exactly the Footer Payload range; padded
+//! and block-order-inverted layouts are covered by
+//! `reader::footer_checksum_tests`.
+//!
 //! Uses only the crate-root surface so the test exercises what a
 //! default-features consumer sees.
 
