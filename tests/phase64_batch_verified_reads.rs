@@ -88,12 +88,9 @@ fn empty_batch_returns_no_outputs() {
     let bytes = container();
     let reader = QztReader::open(&bytes).expect("open");
 
-    assert!(
-        reader
-            .read_ranges_verified(&[])
-            .expect("empty batch")
-            .is_empty()
-    );
+    let outputs = reader.read_ranges_verified(&[]).expect("empty batch");
+
+    assert_eq!(outputs, Vec::<Vec<u8>>::new());
 }
 
 #[test]
