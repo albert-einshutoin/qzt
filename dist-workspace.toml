@@ -29,3 +29,8 @@ install-updater = false
 "actions/checkout" = "df4cb1c069e1874edd31b4311f1884172cec0e10"
 "actions/upload-artifact" = "b7c566a772e6b6bfb58ed0dc250532a479d7789f"
 "actions/download-artifact" = "37930b1c2abaa49bbe596cd826c3c89aef350131"
+
+# GitHub retired the macos-14 image; pin Apple Silicon builds to the supported
+# macos-15 arm64 label. Other targets keep cargo-dist's default runners.
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"

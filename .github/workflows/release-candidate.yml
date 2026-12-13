@@ -137,7 +137,7 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
-            runner: macos-14
+            runner: macos-15
             archive: qzt-aarch64-apple-darwin.tar.xz
           - target: x86_64-apple-darwin
             runner: macos-15-intel
@@ -183,6 +183,7 @@ jobs:
           curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/axodotdev/cargo-dist/releases/download/v0.31.0/${archive}" -o "$path"
           test "$(shasum -a 256 "$path" | awk '{ print $1 }')" = "$expected"
           tar -xJf "$path" -C "$RUNNER_TEMP"
+          install -d -m 0755 "${HOME}/.cargo/bin"
           install -m 0755 "${RUNNER_TEMP}/${archive%.tar.xz}/dist" "${HOME}/.cargo/bin/dist"
       - name: Install digest-pinned cargo-dist (Windows)
         if: runner.os == 'Windows'
@@ -372,7 +373,7 @@ jobs:
 
   compatibility:
     needs: [plan, build-local]
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:

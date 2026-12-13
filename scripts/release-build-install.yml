@@ -24,6 +24,7 @@
           actual="$(shasum -a 256 "${path}" | awk '{ print $1 }')"
           test "${expected}" = "${actual}"
           tar -xJf "${path}" -C "${RUNNER_TEMP}"
+          install -d -m 0755 "${HOME}/.cargo/bin"
           install -m 0755 "${RUNNER_TEMP}/${archive%.tar.xz}/dist" "${HOME}/.cargo/bin/dist"
       - name: Install digest-pinned dist (Windows)
         if: runner.os == 'Windows'
