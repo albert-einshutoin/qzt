@@ -27,12 +27,16 @@
   size the Trailer declared, up to the file length, and copied the whole input
   first. Files whose declared Footer Payload size is over the cap are now
   rejected at open with `ResourceLimitExceeded`. qzt-written Footer Payloads
-  are a few hundred bytes, so their files are unaffected. To accept a larger
-  payload, pass `open_with_limits` / `open_read_at_with_limits` a
-  `max_index_block_size` at least the payload size and a `max_cbor_allocation`
-  (16 MiB by default) at least the payload's CBOR text and byte strings; the
-  Footer Payload decode now uses the caller's CBOR limits instead of the
-  default ones.
+  are a few hundred bytes, so their files are unaffected. The Footer Payload
+  decode now uses the caller's CBOR limits instead of the default ones. To
+  accept a larger payload, pass `open_with_limits` /
+  `open_read_at_with_limits` limits that cover it. `max_index_block_size`,
+  `max_cbor_allocation` and `max_cbor_items` are checked independently, so
+  raise only the one that is short. `max_index_block_size` must be at least
+  the payload size. `max_cbor_allocation` (16 MiB by default) is charged for
+  every byte and text string, map keys included, plus the encoded length of
+  every map key, which is copied for the canonical-order check.
+  `max_cbor_items` (1,000,000 by default) counts decoded CBOR values.
 
 ### Documentation
 

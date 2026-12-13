@@ -2138,33 +2138,73 @@ mod footer_checksum_tests {
         }
     }
 
+    /// CBOR allocation charged for decoding `value`, split as documented for
+    /// `max_cbor_allocation`: byte/text string lengths (map keys included),
+    /// and the encoded length of every map key, copied for the
+    /// canonical-order check.
+    fn cbor_charge(value: &crate::cbor::CborValue) -> (u64, u64) {
+        use crate::cbor::{CborValue, encode_deterministic};
+        match value {
+            CborValue::Bytes(bytes) => (bytes.len() as u64, 0),
+            CborValue::Text(text) => (text.len() as u64, 0),
+            CborValue::Array(values) => values.iter().map(cbor_charge).fold((0, 0), |a, b| {
+                (a.0 + b.0, a.1 + b.1)
+            }),
+            CborValue::Map(entries) => entries.iter().fold((0, 0), |acc, (key, value)| {
+                let (key_strings, key_copies) = cbor_charge(key);
+                let (value_strings, value_copies) = cbor_charge(value);
+                let encoded_key = encode_deterministic(key).expect("encode key").len() as u64;
+                (
+                    acc.0 + key_strings + value_strings,
+                    acc.1 + key_copies + value_copies + encoded_key,
+                )
+            }),
+            CborValue::Integer(_) | CborValue::Bool(_) | CborValue::Null => (0, 0),
+        }
+    }
+
     #[test]
-    fn large_footer_payload_opens_under_raised_cbor_limits() {
+    fn large_footer_payload_needs_cbor_allocation_for_strings_and_map_keys() {
         // Over the default 16 MiB CBOR budget, under the 64 MiB block cap.
         const WRITER_LEN: usize = 17 * 1024 * 1024;
         let container = pack_bytes(b"footer\nlarge\n", WriterOptions::default()).expect("pack");
         let large = with_writer_string(&container, WRITER_LEN);
         let len = large.len() as u64;
+        let payload = &large[payload_range(&trailer_of(&large))];
+        let (strings, key_copies) =
+            cbor_charge(&crate::cbor::validate_deterministic_with_limits(
+                payload,
+                crate::cbor::CborLimits { max_allocation: u64::MAX, max_items: u64::MAX },
+            )
+            .expect("payload"));
+        assert!(key_copies > 0, "the payload is a map with keys");
+        let open_both = |max_cbor_allocation: u64| {
+            // Only the CBOR allocation is raised; the block cap and the CBOR
+            // item count stay at their defaults.
+            let limits = ResourceLimits { max_cbor_allocation, ..ResourceLimits::default() };
+            let memory = QztReader::open_with_limits(&large, limits);
+            let file = QztFileReader::open_read_at_with_limits(large.as_slice(), len, limits);
+            (memory, file)
+        };
 
         // Default limits reject it on the CBOR budget.
-        assert_eq!(
-            QztReader::open(&large).err(),
-            Some(QztError::ResourceLimitExceeded)
-        );
+        assert_eq!(QztReader::open(&large).err(), Some(QztError::ResourceLimitExceeded));
         assert_eq!(
             QztFileReader::open_read_at(large.as_slice(), len).err(),
             Some(QztError::ResourceLimitExceeded)
         );
-
-        // Raising the caller's CBOR budget must reach the Footer Payload
-        // decode, not stop at the first validation pass.
-        let raised = ResourceLimits {
-            max_cbor_allocation: 32 * 1024 * 1024,
-            ..ResourceLimits::default()
-        };
-        let reader = QztReader::open_with_limits(&large, raised).expect("open in-memory");
-        let file = QztFileReader::open_read_at_with_limits(large.as_slice(), len, raised)
-            .expect("open read_at");
+        // String bytes alone, and one byte under strings plus key copies,
+        // are both short.
+        for short in [strings, strings + key_copies - 1] {
+            let (memory, file) = open_both(short);
+            assert_eq!(memory.err(), Some(QztError::ResourceLimitExceeded), "budget {short}");
+            assert_eq!(file.err(), Some(QztError::ResourceLimitExceeded), "budget {short}");
+        }
+        // Exactly strings plus key copies opens through both readers, so the
+        // caller's budget reaches the Footer Payload decode.
+        let (memory, file) = open_both(strings + key_copies);
+        let reader = memory.expect("open in-memory");
+        let file = file.expect("open read_at");
         assert_eq!(reader.export_all().expect("export"), b"footer\nlarge\n");
         assert_eq!(
             reader.footer_checksum().expect("checksum"),
