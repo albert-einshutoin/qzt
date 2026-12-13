@@ -17,8 +17,7 @@ use crate::limits::ResourceLimits;
 use crate::primitives::{checked_logical_end, checked_physical_end, u64_to_usize, usize_to_u64};
 use crate::schema::{Checksum, DictionaryEntry, DocumentEntry};
 use crate::skeleton::{
-    open_skeleton_details, open_skeleton_details_read_at, open_skeleton_details_with_limits,
-    SkeletonDetails,
+    open_skeleton_details_read_at, open_skeleton_details_with_limits, SkeletonDetails,
 };
 
 /// Reader for an in-memory QZT container.
@@ -210,16 +209,19 @@ fn index_status(present: bool, source_checked: bool) -> IndexVerificationStatus 
 impl QztReader {
     /// Opens an in-memory QZT container and performs quick structural validation.
     pub fn open(bytes: impl AsRef<[u8]>) -> Result<Self> {
-        let bytes = bytes.as_ref().to_vec();
-        let details = open_skeleton_details(&bytes)?;
-        Ok(Self { bytes, details })
+        Self::open_with_limits(bytes, ResourceLimits::default())
     }
 
     /// Opens an in-memory QZT container with explicit resource limits.
     pub fn open_with_limits(bytes: impl AsRef<[u8]>, limits: ResourceLimits) -> Result<Self> {
-        let bytes = bytes.as_ref().to_vec();
-        let details = open_skeleton_details_with_limits(&bytes, limits)?;
-        Ok(Self { bytes, details })
+        // Validate the borrowed input first and copy it only on success, so an
+        // input rejected by a size limit never costs an input-sized allocation.
+        let bytes = bytes.as_ref();
+        let details = open_skeleton_details_with_limits(bytes, limits)?;
+        Ok(Self {
+            bytes: bytes.to_vec(),
+            details,
+        })
     }
 
     /// Returns immutable summary metadata without decoding content chunks.
@@ -524,7 +526,9 @@ impl QztReader {
     /// outside the Footer Payload.
     ///
     /// The digest is the one computed and checked against the Trailer when the
-    /// reader was opened; this call does no I/O and no hashing.
+    /// reader was opened; this call does no I/O and no hashing. The Footer
+    /// Payload size is capped at open by
+    /// [`ResourceLimits::max_index_block_size`](crate::ResourceLimits).
     ///
     /// # Errors
     ///
@@ -883,7 +887,9 @@ impl<R: ReadAt> QztFileReader<R> {
     /// outside the Footer Payload.
     ///
     /// The digest is the one computed and checked against the Trailer when the
-    /// reader was opened; this call does no I/O and no hashing.
+    /// reader was opened; this call does no I/O and no hashing. The Footer
+    /// Payload size is capped at open by
+    /// [`ResourceLimits::max_index_block_size`](crate::ResourceLimits).
     ///
     /// # Errors
     ///
@@ -1845,6 +1851,7 @@ mod footer_checksum_tests {
     use crate::schema::{BlockDescriptor, BlockRef, FooterPayload, IndexRoot};
     use crate::sidecar::{QziFileSidecar, QziSidecar, SidecarIndexKind, build_search_sidecar};
     use crate::writer::{WriterOptions, pack_bytes};
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     const PADDING_LEN: usize = 1;
 
@@ -2037,6 +2044,172 @@ mod footer_checksum_tests {
         );
         let binding = assert_binds_payload_only(&inverted);
         assert_ne!(binding, pre_360_binding(&inverted), "chunks are not bound");
+    }
+
+    /// A 2 GiB source of zeros except for a real Header and a Trailer that
+    /// declares a 1 GiB Footer Payload; it counts the bytes read.
+    struct HugeFooterSource {
+        header: Vec<u8>,
+        trailer: [u8; FOOTER_TRAILER_LEN],
+        len: u64,
+        bytes_read: AtomicU64,
+    }
+
+    impl ReadAt for &HugeFooterSource {
+        fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+            self.bytes_read.fetch_add(buf.len() as u64, Ordering::Relaxed);
+            let trailer_start = self.len - FOOTER_TRAILER_LEN as u64;
+            for (index, byte) in buf.iter_mut().enumerate() {
+                let at = offset + index as u64;
+                *byte = if at < HEADER_LEN as u64 {
+                    self.header[usize::try_from(at).expect("header index")]
+                } else if at >= trailer_start {
+                    self.trailer[usize::try_from(at - trailer_start).expect("trailer index")]
+                } else {
+                    0
+                };
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn huge_declared_footer_payload_size_is_rejected_before_reading_it() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let container = pack_bytes(b"footer\nhuge\n", WriterOptions::default()).expect("pack");
+        let trailer = FooterTrailer {
+            footer_payload_offset: GIB / 2,
+            footer_payload_size: GIB,
+            footer_payload_checksum_blake3: [0; 32],
+        };
+        let source = HugeFooterSource {
+            header: container[..HEADER_LEN].to_vec(),
+            trailer: trailer.encode(),
+            len: 2 * GIB,
+            bytes_read: AtomicU64::new(0),
+        };
+        let result = QztFileReader::open_read_at(&source, source.len);
+        assert_eq!(result.err(), Some(QztError::ResourceLimitExceeded));
+        assert_eq!(
+            source.bytes_read.load(Ordering::Relaxed),
+            (HEADER_LEN + FOOTER_TRAILER_LEN) as u64,
+            "only the Header and Trailer are read"
+        );
+    }
+
+    /// Rebuilds writer output with an optional Core `writer` string of
+    /// `writer_len` bytes in the Footer Payload. `final_file_size` and the
+    /// Trailer are updated so the result is a valid container.
+    fn with_writer_string(container: &[u8], writer_len: usize) -> Vec<u8> {
+        use crate::cbor::{CborValue, encode_deterministic, validate_deterministic};
+
+        let trailer = trailer_of(container);
+        let range = payload_range(&trailer);
+        assert_eq!(range.end, container.len() - FOOTER_TRAILER_LEN, "writer output is adjacent");
+        let CborValue::Map(mut entries) =
+            validate_deterministic(&container[range.clone()]).expect("payload map")
+        else {
+            panic!("Footer Payload is a map");
+        };
+        let size_key = CborValue::Text("final_file_size".to_owned());
+        entries.retain(|(key, _)| *key != size_key);
+        entries.push((
+            CborValue::Text("writer".to_owned()),
+            CborValue::Text("w".repeat(writer_len)),
+        ));
+        let mut file_len = container.len() as u64;
+        loop {
+            let mut sized = entries.clone();
+            sized.push((size_key.clone(), CborValue::Integer(i128::from(file_len))));
+            let payload = encode_deterministic(&CborValue::Map(sized)).expect("encode payload");
+            let next = (range.start + payload.len() + FOOTER_TRAILER_LEN) as u64;
+            if next == file_len {
+                let rebuilt_trailer = FooterTrailer {
+                    footer_payload_offset: trailer.footer_payload_offset,
+                    footer_payload_size: payload.len() as u64,
+                    footer_payload_checksum_blake3: Checksum::blake3(&payload).value,
+                };
+                let mut rebuilt = container[..range.start].to_vec();
+                rebuilt.extend_from_slice(&payload);
+                rebuilt.extend_from_slice(&rebuilt_trailer.encode());
+                return rebuilt;
+            }
+            file_len = next;
+        }
+    }
+
+    /// CBOR allocation charged for decoding `value`, split as documented for
+    /// `max_cbor_allocation`: byte/text string lengths (map keys included),
+    /// and the encoded length of every map key, copied for the
+    /// canonical-order check.
+    fn cbor_charge(value: &crate::cbor::CborValue) -> (u64, u64) {
+        use crate::cbor::{CborValue, encode_deterministic};
+        match value {
+            CborValue::Bytes(bytes) => (bytes.len() as u64, 0),
+            CborValue::Text(text) => (text.len() as u64, 0),
+            CborValue::Array(values) => values.iter().map(cbor_charge).fold((0, 0), |a, b| {
+                (a.0 + b.0, a.1 + b.1)
+            }),
+            CborValue::Map(entries) => entries.iter().fold((0, 0), |acc, (key, value)| {
+                let (key_strings, key_copies) = cbor_charge(key);
+                let (value_strings, value_copies) = cbor_charge(value);
+                let encoded_key = encode_deterministic(key).expect("encode key").len() as u64;
+                (
+                    acc.0 + key_strings + value_strings,
+                    acc.1 + key_copies + value_copies + encoded_key,
+                )
+            }),
+            CborValue::Integer(_) | CborValue::Bool(_) | CborValue::Null => (0, 0),
+        }
+    }
+
+    #[test]
+    fn large_footer_payload_needs_cbor_allocation_for_strings_and_map_keys() {
+        // Over the default 16 MiB CBOR budget, under the 64 MiB block cap.
+        const WRITER_LEN: usize = 17 * 1024 * 1024;
+        let container = pack_bytes(b"footer\nlarge\n", WriterOptions::default()).expect("pack");
+        let large = with_writer_string(&container, WRITER_LEN);
+        let len = large.len() as u64;
+        let payload = &large[payload_range(&trailer_of(&large))];
+        let (strings, key_copies) =
+            cbor_charge(&crate::cbor::validate_deterministic_with_limits(
+                payload,
+                crate::cbor::CborLimits { max_allocation: u64::MAX, max_items: u64::MAX },
+            )
+            .expect("payload"));
+        assert!(key_copies > 0, "the payload is a map with keys");
+        let open_both = |max_cbor_allocation: u64| {
+            // Only the CBOR allocation is raised; the block cap and the CBOR
+            // item count stay at their defaults.
+            let limits = ResourceLimits { max_cbor_allocation, ..ResourceLimits::default() };
+            let memory = QztReader::open_with_limits(&large, limits);
+            let file = QztFileReader::open_read_at_with_limits(large.as_slice(), len, limits);
+            (memory, file)
+        };
+
+        // Default limits reject it on the CBOR budget.
+        assert_eq!(QztReader::open(&large).err(), Some(QztError::ResourceLimitExceeded));
+        assert_eq!(
+            QztFileReader::open_read_at(large.as_slice(), len).err(),
+            Some(QztError::ResourceLimitExceeded)
+        );
+        // String bytes alone, and one byte under strings plus key copies,
+        // are both short.
+        for short in [strings, strings + key_copies - 1] {
+            let (memory, file) = open_both(short);
+            assert_eq!(memory.err(), Some(QztError::ResourceLimitExceeded), "budget {short}");
+            assert_eq!(file.err(), Some(QztError::ResourceLimitExceeded), "budget {short}");
+        }
+        // Exactly strings plus key copies opens through both readers, so the
+        // caller's budget reaches the Footer Payload decode.
+        let (memory, file) = open_both(strings + key_copies);
+        let reader = memory.expect("open in-memory");
+        let file = file.expect("open read_at");
+        assert_eq!(reader.export_all().expect("export"), b"footer\nlarge\n");
+        assert_eq!(
+            reader.footer_checksum().expect("checksum"),
+            file.footer_checksum().expect("checksum")
+        );
     }
 }
 

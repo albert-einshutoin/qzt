@@ -18,6 +18,16 @@ search: per-query limits on input keys, posting work, candidate verification,
         physical decompression, and returned hits; see the table below.
 ```
 
+The Footer Payload size declared by the Footer Trailer is checked against
+`ResourceLimits::max_index_block_size` before the payload is read, copied or
+allocated; the in-memory reader copies its input only after open succeeds. The
+payload is then decoded under the caller's `max_cbor_allocation` and
+`max_cbor_items`. The block size, CBOR allocation and CBOR item limits are
+independent; a larger payload needs only the limit it exceeds raised.
+`max_cbor_allocation` is charged for every byte and text string, map keys
+included, plus the encoded length of every map key, which is copied for the
+canonical-order check.
+
 CBOR allocation and item budgets are sourced from `ResourceLimits`, including
 `max_cbor_allocation` and `max_cbor_items`, before decoded values drive heap
 allocation. Chunk Table entries are also rejected at open when compressed or

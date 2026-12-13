@@ -1,4 +1,7 @@
-use crate::cbor::{encode_deterministic, head_len, measure_value, validate_deterministic, CborLimits, CborValue};
+use crate::cbor::{
+    encode_deterministic, head_len, measure_value, validate_deterministic_with_limits, CborLimits,
+    CborValue,
+};
 use crate::error::{QztError, Result};
 use crate::limits::ResourceLimits;
 use crate::primitives::usize_to_u64;
@@ -107,7 +110,14 @@ impl FooterPayload {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let value = decode_prologue(
+        Self::decode_with_limits(bytes, CborLimits::default())
+    }
+
+    /// Decodes a Footer Payload under the caller's CBOR budget. Readers pass
+    /// the budget from their `ResourceLimits`, so raising it lets a large
+    /// payload decode instead of failing on the default budget.
+    pub fn decode_with_limits(bytes: &[u8], limits: CborLimits) -> Result<Self> {
+        let value = decode_prologue_with_limits(
             bytes,
             &[
                 "schema",
@@ -123,6 +133,7 @@ impl FooterPayload {
             ],
             SCHEMA_FOOTER,
             QztError::InvalidFooterPayload,
+            limits,
         )?;
         let map = as_map(&value, QztError::InvalidFooterPayload)?;
 
@@ -1405,7 +1416,17 @@ fn decode_prologue(
     expected_schema: &str,
     error: QztError,
 ) -> Result<CborValue> {
-    let value = validate_deterministic(bytes)?;
+    decode_prologue_with_limits(bytes, allowed_keys, expected_schema, error, CborLimits::default())
+}
+
+fn decode_prologue_with_limits(
+    bytes: &[u8],
+    allowed_keys: &[&str],
+    expected_schema: &str,
+    error: QztError,
+    limits: CborLimits,
+) -> Result<CborValue> {
+    let value = validate_deterministic_with_limits(bytes, limits)?;
     let map = as_map(&value, error)?;
     reject_unknown_keys(map, allowed_keys, error)?;
     expect_text_field(map, "schema", expected_schema, error)?;
