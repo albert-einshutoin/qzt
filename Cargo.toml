@@ -53,9 +53,6 @@ path = "src/main.rs"
 [dev-dependencies]
 os_pipe = "1"
 proptest = "1"
-# Path-only and unpublished: `cargo package` drops it, so it never reaches the
-# published qzt crate. Used by the onecomp-comparable example and its tests.
-qzt-onecomp-conditions = { path = "crates/onecomp-conditions" }
 serde_json = "1"
 tempfile = "3"
 

@@ -345,16 +345,11 @@ dependencies = [
  "libc",
  "os_pipe",
  "proptest",
- "qzt-onecomp-conditions",
  "same-file",
  "serde_json",
  "tempfile",
  "zstd",
 ]
-
-[[package]]
-name = "qzt-onecomp-conditions"
-version = "0.0.0"
 
 [[package]]
 name = "r-efi"

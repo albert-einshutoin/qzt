@@ -1,18 +1,26 @@
-//! Reference and regression checks for `qzt-onecomp-conditions` (#357).
+//! Reference and regression checks for the `OneComp` inputs shared by the
+//! example and `crates/onecomp-conditions` (#357).
 //!
 //! The generator must match Python's `random.Random`, and moving the code out
 //! of `examples/onecomp-comparable/` must not change any sampled needle or
 //! corpus SHA-256. Expected values below come from `CPython` 3.13, FIPS 180-4,
 //! the committed scale result, or the example's code before the move.
 
+// The same files the example and `crates/onecomp-conditions` include, so these
+// checks cover the only copy of the code.
+#[path = "../examples/onecomp-comparable/conditions/corpus.rs"]
+mod corpus;
+#[path = "../examples/onecomp-comparable/conditions/pyrandom.rs"]
+mod pyrandom;
+#[path = "../examples/onecomp-comparable/conditions/sha256.rs"]
+mod sha256;
+
 use std::fs;
 
-use qzt_onecomp_conditions::corpus::{
-    Observation, corpus_sha256, from_path, generated, sample_needle,
-};
-use qzt_onecomp_conditions::pyrandom::PyRandom;
-use qzt_onecomp_conditions::sha256::{Sha256, sha256_hex};
+use corpus::{Observation, corpus_sha256, from_path, generated, sample_needle};
+use pyrandom::PyRandom;
 use serde_json::Value;
+use sha256::{Sha256, sha256_hex};
 
 const REFERENCE_SEED: u64 = 20_260_829;
 const SCALE_RESULT: &str = include_str!("../examples/onecomp-comparable/results/scale/result.json");
@@ -140,12 +148,21 @@ fn generated_scale_corpus_matches_committed_result() {
 
 #[test]
 fn needle_sampler_skips_short_lines_and_keeps_python_choice_order() {
+    // CPython 3.13: `r = random.Random(20260829)`;
+    // `r.choice(["first long line", "second long line"])` rejects one draw and
+    // returns "second long line"; the next `r.getrandbits(32)` is 1464002830.
     let body = "short\r\n  pad  \nfirst long line\nsecond long line\n";
     let mut rng = PyRandom::new(REFERENCE_SEED);
-    let first = sample_needle(body, &mut rng);
-    assert!(first == "first long line" || first == "second long line");
+    assert_eq!(sample_needle(body, &mut rng), "second long line");
+    assert_eq!(rng.getrandbits(32), 1_464_002_830);
+
+    // No line reaches 8 chars: the first longest line is returned and
+    // `choice(["bb"])` still consumes one draw. CPython 3.13 with
+    // `random.Random(1)`: after that choice `getrandbits(32)` is 2444712010;
+    // without it, the first draw would be 577090037.
     let mut rng = PyRandom::new(1);
     assert_eq!(sample_needle("a\nbb\ncc\n", &mut rng), "bb");
+    assert_eq!(rng.getrandbits(32), 2_444_712_010);
 }
 
 /// Corpus mode over a tree covering path order, a blank file, a file with no
@@ -170,9 +187,10 @@ fn corpus_mode_matches_pre_move_outputs() {
     .unwrap();
     fs::write(root.join("sub2/z.txt"), "日本語のログ行です十分な長さ\n").unwrap();
 
+    // Ids, file facts and the corpus SHA-256 do not depend on the seed; the
+    // needles do. Check every field for both seeds.
     let items = from_path(root, REFERENCE_SEED).unwrap();
-    let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
-    assert_eq!(ids, ["A.txt", "b.log", "sub/c.log", "sub2/z.txt"]);
+    assert_seed_independent_fields(&items);
     assert_eq!(
         needles(&items),
         [
@@ -182,6 +200,22 @@ fn corpus_mode_matches_pre_move_outputs() {
             "日本語のログ行です十分な長さ",
         ]
     );
+    let other_seed = from_path(root, 7).unwrap();
+    assert_seed_independent_fields(&other_seed);
+    assert_eq!(
+        needles(&other_seed),
+        [
+            "yy",
+            "this is a long enough line",
+            "second long line here!!",
+            "日本語のログ行です十分な長さ",
+        ]
+    );
+}
+
+fn assert_seed_independent_fields(items: &[Observation]) {
+    let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids, ["A.txt", "b.log", "sub/c.log", "sub2/z.txt"]);
     let sources: Vec<(u64, &str, bool)> = items
         .iter()
         .map(|item| {
@@ -215,18 +249,7 @@ fn corpus_mode_matches_pre_move_outputs() {
         ]
     );
     assert_eq!(
-        corpus_sha256(&items),
+        corpus_sha256(items),
         "1374fec0d09cb74d8e2c6403b5dfe040ed911a57d4645e113e6ffd8e2c44d64b"
-    );
-
-    let other_seed = from_path(root, 7).unwrap();
-    assert_eq!(
-        needles(&other_seed),
-        [
-            "yy",
-            "this is a long enough line",
-            "second long line here!!",
-            "日本語のログ行です十分な長さ",
-        ]
     );
 }

@@ -24,10 +24,6 @@ confidence-threshold = 0.8
 multiple-versions = "warn"
 # Wildcard requirements make dependency resolution non-reproducible over time.
 wildcards = "deny"
-# Versionless path dependencies are allowed only where crates.io never sees
-# them: in unpublished crates and in dev-dependencies, which `cargo package`
-# drops. A versionless path in qzt's normal dependencies still fails.
-allow-wildcard-paths = true
 
 [sources]
 # Fail closed: every registry or Git dependency outside these reviewed sources

@@ -52,14 +52,18 @@ cargo run --release --example onecomp-comparable -- \
 ## Observation rules
 
 These follow `run_benchmark.py`, through a CPython-compatible `random.Random`.
-The generator, corpus loading, needle sampler and SHA-256 live in the
-unpublished `qzt-onecomp-conditions` package (`crates/onecomp-conditions/`),
-so other harnesses can reuse the same inputs:
+The generator, corpus loading, needle sampler and SHA-256 live in
+[`conditions/`](conditions/). The unpublished `qzt-onecomp-conditions`
+package in `crates/onecomp-conditions/` includes the same files, so other
+harnesses can reuse the same inputs as a Git or path dependency on this
+repository; it cannot be packaged on its own:
 
 - **Corpus mode.** Every file under `--corpus` (or the file itself) with
   visible text is one observation. Files are read verbatim, in path order,
-  with lossy UTF-8 decoding. The needle is one line of at least 8 visible
-  chars, picked by `rng.choice`.
+  with lossy UTF-8 decoding. The needle is picked by `rng.choice` from the
+  lines with at least 8 visible chars. A file with no such line uses its
+  first longest line, which can be shorter than 8 chars; one draw is still
+  consumed, as in the reference.
 - **Generated mode.** Bodies use the reference's alphabet and place the
   `VERIFY-{seed}-{index}` marker mid-body. The marker is the needle.
 - **Corpus SHA-256.** SHA-256 over the bodies joined with NUL, as the
@@ -93,8 +97,11 @@ release build.
 - LogHub matches the reference's 2,079,045 chars. The file SHA-256s are in
   `fetch-loghub.sh`, and the corpus SHA-256 is `898e9aaf…c39ba5`.
 - The scale corpus SHA-256 `1fae7a3b…077aba` matches the reference generator.
-- `result.json` records each observation's id, lengths and SHA-256 and its
-  needle's length and SHA-256. It holds no corpus text.
+- `result.json` records each observation's id and char count and its
+  needle's char count and SHA-256. Corpus mode (`loghub/`) also records each
+  file's byte length, SHA-256 and lossy-decode flag; generated mode
+  (`scale/`) has no per-observation body SHA-256, only the corpus SHA-256.
+  It holds no corpus text.
 - QZI is larger than its input: 1.107× on LogHub (2,301,689 / 2,079,045 B)
   and 1.883× on the scale run (29,999,219 / 15,929,567 B). QZT+QZI is 1.225×
   and 2.562×.

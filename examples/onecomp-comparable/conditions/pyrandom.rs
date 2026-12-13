@@ -2,8 +2,8 @@
 //!
 //! The comparison only holds if qzt sees the same generated bodies and the same
 //! sampled needles as the reference benchmark, which draws both from Python's
-//! `random.Random(seed)`. This reproduces `seed(int)`, `getrandbits(k <= 32)`
-//! and `choice` bit-for-bit.
+//! `random.Random(seed)`. This reproduces `seed(int)`, `getrandbits(k)` for
+//! `k` in `1..=32`, and `choice` bit-for-bit.
 
 const N: usize = 624;
 const M: usize = 397;

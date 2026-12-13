@@ -42,10 +42,17 @@ pub struct SourceFile {
 /// The reference generator's synthetic observations.
 ///
 /// Observation `i` has the needle `VERIFY-{seed}-{i:04}` and `source: None`.
-/// When `body_chars` is at least the needle's length, the body is exactly
-/// `body_chars` characters drawn from the reference alphabet, with the needle
-/// starting at character `body_chars / 2 - needle_chars / 2`; otherwise the
-/// body is the needle alone.
+/// Its body is a prefix, the needle verbatim, then a suffix. The prefix and
+/// suffix characters are drawn with `rng.choice` from the reference alphabet;
+/// the needle's characters are not drawn. When `body_chars` is at least the
+/// needle's length, the prefix has `body_chars / 2 - needle_chars / 2`
+/// characters and the body has exactly `body_chars` characters; otherwise the
+/// prefix and suffix are empty and the body is the needle alone.
+///
+/// # Panics
+///
+/// Panics with a capacity overflow when `observations` Observation values
+/// cannot be allocated in one `Vec`, for example `observations == usize::MAX`.
 pub fn generated(observations: usize, body_chars: usize, seed: u64) -> Vec<Observation> {
     let alphabet: Vec<char> = ALPHABET.chars().collect();
     let mut rng = PyRandom::new(seed);
@@ -73,11 +80,25 @@ pub fn generated(observations: usize, body_chars: usize, seed: u64) -> Vec<Obser
 
 /// Observations read from a file or a directory tree.
 ///
-/// A directory is walked recursively without following directory symlinks,
-/// and files are taken in Python's `sorted(Path.rglob("*"))` order. Each file
-/// is decoded lossily as UTF-8; files whose text is empty after Python's
-/// `str.strip()` are skipped. The `id` is the path relative to `root` with `/`
-/// separators, or the file name when `root` is a file.
+/// `root` is resolved with [`fs::canonicalize`] first, so a symlinked `root`
+/// is replaced by its target. A directory is walked recursively without
+/// following directory symlinks; file symlinks are followed. An entry is taken
+/// only if [`Path::is_file`] is true; entries that are not regular files after
+/// following symlinks, including broken symlinks and entries whose metadata
+/// cannot be read, are skipped rather than reported as errors.
+///
+/// Files are ordered component by component, comparing each name's bytes.
+/// For UTF-8 names on Unix this is the code-point order of Python's
+/// `sorted(Path.rglob("*"))`. It is case-sensitive, whereas `CPython` on
+/// Windows compares paths case-insensitively, so the order (and with it the
+/// sampled needles) can differ there; non-UTF-8 names can also sort
+/// differently from Python.
+///
+/// Each file is decoded lossily as UTF-8; files whose text is empty after
+/// Python's `str.strip()` are skipped. The `id` is the path relative to the
+/// resolved `root` with `/` separators and lossy UTF-8 components, or, when
+/// `root` is a file, the file name of the resolved path (a symlink's target
+/// name, not the link's).
 ///
 /// # Errors
 ///
@@ -122,8 +143,10 @@ pub fn from_path(root: &Path, seed: u64) -> Result<Vec<Observation>, String> {
     Ok(items)
 }
 
-/// Recursive regular files, ordered like Python's `sorted(Path.rglob("*"))`:
-/// component-wise, by code point. Directory symlinks are not followed.
+/// Recursive regular files, ordered component-wise by name bytes (see
+/// [`from_path`] for how this relates to Python's order). Directory symlinks
+/// are not followed; metadata errors make an entry count as neither a file
+/// nor a directory, so it is skipped.
 fn files_in_path_order(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut pending = vec![root.to_path_buf()];
     let mut files = Vec::new();

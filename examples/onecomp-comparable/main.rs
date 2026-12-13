@@ -7,8 +7,18 @@
 //!
 //! See `examples/onecomp-comparable/README.md` for what is and is not comparable.
 
+// The only copy of the reusable inputs. `crates/onecomp-conditions` and
+// `tests/phase65_onecomp_conditions.rs` include the same files; they live here,
+// outside that nested package, because `cargo package` never ships files from
+// a nested package and qzt's published tarball must still build this example.
+#[path = "conditions/corpus.rs"]
+mod corpus;
 mod measure;
+#[path = "conditions/pyrandom.rs"]
+mod pyrandom;
 mod report;
+#[path = "conditions/sha256.rs"]
+mod sha256;
 
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
@@ -19,9 +29,8 @@ use std::process::Command;
 use qzt::IndexBuildLimits;
 use serde_json::{Value, json};
 
+use crate::corpus::Observation;
 use crate::measure::Settings;
-use qzt_onecomp_conditions::corpus::{self, Observation};
-use qzt_onecomp_conditions::sha256;
 
 /// Reference defaults (`run_benchmark.py`).
 const DEFAULT_SEED: u64 = 20_260_829;
