@@ -1,10 +1,14 @@
 # QZT Release Checklist
 
-## Selected candidate: pre.7 (unpublished)
+## Published preview: pre.7
 
-`0.1.0-pre.7` / `v0.1.0-pre.7` is selected from main
-`ca574af400098f9bb0e6ff3e309088e129f58a5b`; the final source is the exact merge SHA
-of the candidate PR. It is **not published**. pre.7 contains six breaking library
+`v0.1.0-pre.7` is published from `6cd31d2926f8b84f8ff34746272643c95f402733`, the
+exact merge SHA of candidate PR #363. The [published record](releases/v0.1.0-pre.7-published.md)
+keeps the exact-source candidate run and the actual Release URL check apart: all
+four native C4 archive/installer workflows, F1 compatibility, native Windows
+PowerShell (installer and literal README/guide commands) and all 14 assets passed.
+Release run 49126876118 attempt 1 passed the protected `release` environment.
+README install paths point to published pre.7. pre.7 contains six breaking library
 changes from #344 (PR #345): four compile-time API changes (including the new
 `ReleaseBenchmarkOptions::index_build_limits` field), default index-construction
 limits that can reject inputs pre.6 accepted, and rejection of n-gram width 0 by
@@ -12,10 +16,9 @@ limits that can reject inputs pre.6 accepted, and rejection of n-gram width 0 by
 limits does not restore. The [candidate notes](releases/v0.1.0-pre.7-candidate.md)
 list the 14 PRs since pre.6, migration examples and the acceptance gate: the
 unchanged read-only `release-candidate.yml` dispatched with the exact merge SHA.
-Tag, Release and crates.io publication stay separate decisions. README install
-paths remain on published pre.6.
+There is no crates.io publication.
 
-## Published context preview: pre.6
+## Earlier published context preview: pre.6
 
 `v0.1.0-pre.6` is published from `0c8110e6b6e08513b4def3f636b5b79d068e275f`. The
 [W2/W3 record](releases/v0.1.0-pre.6-published.md) preserves the exact-source

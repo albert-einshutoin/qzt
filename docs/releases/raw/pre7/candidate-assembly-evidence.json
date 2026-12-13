@@ -1,0 +1,372 @@
+{
+  "aggregate_checksum_entries": [
+    "qzt-aarch64-apple-darwin.tar.xz",
+    "qzt-x86_64-apple-darwin.tar.xz",
+    "qzt-x86_64-pc-windows-msvc.zip",
+    "qzt-x86_64-unknown-linux-gnu.tar.xz",
+    "source.tar.gz"
+  ],
+  "build_environments": {
+    "aarch64-apple-darwin": {
+      "record": {
+        "build_command": "dist build --tag=v0.1.0-pre.7 --print=linkage --allow-dirty --output-format=json --artifacts=local --target=aarch64-apple-darwin",
+        "build_flags": {
+          "CARGO_BUILD_TARGET": null,
+          "CARGO_ENCODED_RUSTFLAGS": null,
+          "CARGO_PROFILE_DIST_CODEGEN_UNITS": null,
+          "CARGO_PROFILE_DIST_DEBUG": null,
+          "CARGO_PROFILE_DIST_LTO": null,
+          "CARGO_PROFILE_DIST_OPT_LEVEL": null,
+          "CC": null,
+          "CFLAGS": null,
+          "CXX": null,
+          "CXXFLAGS": null,
+          "MACOSX_DEPLOYMENT_TARGET": null,
+          "RUSTFLAGS": null,
+          "RUSTUP_TOOLCHAIN": "stable-aarch64-apple-darwin",
+          "SDKROOT": null
+        },
+        "build_profile": "dist (release with thin LTO)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\nrelease: 1.100.1\ncommit-hash: 3acc79c0c841844675bc53a605922dbfc441e750\ncommit-date: 2026-11-05\nhost: aarch64-apple-darwin\nlibgit2: 1.9.6 (sys:0.21.0 vendored)\nlibcurl: 8.7.1 (sys:0.4.90+curl-8.21.0 system ssl:(SecureTransport) LibreSSL/3.3.6)\nssl: OpenSSL 3.6.3 9 Jun 2026\nos: Mac OS 15.8.3 [64-bit]",
+        "cargo_dist": "cargo-dist 0.31.0",
+        "cargo_path": "/opt/homebrew/opt/rustup/bin/cargo",
+        "features": "default; no feature override",
+        "github_run": {
+          "job": "build-local",
+          "repository": "albert-einshutoin/qzt",
+          "run_attempt": "1",
+          "run_id": "49126495718"
+        },
+        "recorded_at_utc": "2026-12-13T15:16:08.713704+00:00",
+        "runner": {
+          "architecture": "ARM64",
+          "name": "GitHub Actions 1000074778",
+          "os": "macOS",
+          "platform": "macOS-15.8.3-arm64-arm-64bit"
+        },
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "rustc_path": "/opt/homebrew/opt/rustup/bin/rustc",
+        "rustup_cargo": "/Users/runner/.rustup/toolchains/stable-aarch64-apple-darwin/bin/cargo",
+        "rustup_rustc": "/Users/runner/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc",
+        "rustup_toolchain": "stable-aarch64-apple-darwin (overridden by environment variable RUSTUP_TOOLCHAIN)",
+        "schema": "qzt-build-environment-v1",
+        "source_sha": "6cd31d2926f8b84f8ff34746272643c95f402733",
+        "target": "aarch64-apple-darwin"
+      },
+      "sha256": "e8754ee433539b3872491a01a2d99c09a2dea806c2b6f60261eb0c4232f46d80"
+    },
+    "global": {
+      "record": {
+        "build_command": "dist build --tag=v0.1.0-pre.7 --allow-dirty --output-format=json --artifacts=global",
+        "build_flags": {
+          "CARGO_BUILD_TARGET": null,
+          "CARGO_ENCODED_RUSTFLAGS": null,
+          "CARGO_PROFILE_DIST_CODEGEN_UNITS": null,
+          "CARGO_PROFILE_DIST_DEBUG": null,
+          "CARGO_PROFILE_DIST_LTO": null,
+          "CARGO_PROFILE_DIST_OPT_LEVEL": null,
+          "CC": null,
+          "CFLAGS": null,
+          "CXX": null,
+          "CXXFLAGS": null,
+          "MACOSX_DEPLOYMENT_TARGET": null,
+          "RUSTFLAGS": null,
+          "RUSTUP_TOOLCHAIN": "stable-x86_64-unknown-linux-gnu",
+          "SDKROOT": null
+        },
+        "build_profile": "global artifacts; no Rust compile",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\nrelease: 1.100.1\ncommit-hash: 3acc79c0c841844675bc53a605922dbfc441e750\ncommit-date: 2026-11-05\nhost: x86_64-unknown-linux-gnu\nlibgit2: 1.9.6 (sys:0.21.0 vendored)\nlibcurl: 8.21.0-DEV (sys:0.4.90+curl-8.21.0 vendored ssl:OpenSSL/3.6.3)\nssl: OpenSSL 3.6.3 9 Jun 2026\nos: Ubuntu 22.4.0 (jammy) [64-bit]",
+        "cargo_dist": "cargo-dist 0.31.0",
+        "cargo_path": "/home/runner/.cargo/bin/cargo",
+        "features": "not applicable",
+        "github_run": {
+          "job": "build-global",
+          "repository": "albert-einshutoin/qzt",
+          "run_attempt": "1",
+          "run_id": "49126495718"
+        },
+        "recorded_at_utc": "2026-12-13T15:17:21.353572+00:00",
+        "runner": {
+          "architecture": "X64",
+          "name": "GitHub Actions 1000074780",
+          "os": "Linux",
+          "platform": "Linux-6.8.0-1073-azure-x86_64-with-glibc2.35"
+        },
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "rustc_path": "/home/runner/.cargo/bin/rustc",
+        "rustup_cargo": "/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo",
+        "rustup_rustc": "/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc",
+        "rustup_toolchain": "stable-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)",
+        "schema": "qzt-build-environment-v1",
+        "source_sha": "6cd31d2926f8b84f8ff34746272643c95f402733",
+        "target": "global"
+      },
+      "sha256": "b787b5d002bd77c1fa98e3cdf56e8d3359b43b2eeaea10fa3cf4de78e30d84f8"
+    },
+    "x86_64-apple-darwin": {
+      "record": {
+        "build_command": "dist build --tag=v0.1.0-pre.7 --print=linkage --allow-dirty --output-format=json --artifacts=local --target=x86_64-apple-darwin",
+        "build_flags": {
+          "CARGO_BUILD_TARGET": null,
+          "CARGO_ENCODED_RUSTFLAGS": null,
+          "CARGO_PROFILE_DIST_CODEGEN_UNITS": null,
+          "CARGO_PROFILE_DIST_DEBUG": null,
+          "CARGO_PROFILE_DIST_LTO": null,
+          "CARGO_PROFILE_DIST_OPT_LEVEL": null,
+          "CC": null,
+          "CFLAGS": null,
+          "CXX": null,
+          "CXXFLAGS": null,
+          "MACOSX_DEPLOYMENT_TARGET": null,
+          "RUSTFLAGS": null,
+          "RUSTUP_TOOLCHAIN": "stable-x86_64-apple-darwin",
+          "SDKROOT": null
+        },
+        "build_profile": "dist (release with thin LTO)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\nrelease: 1.100.1\ncommit-hash: 3acc79c0c841844675bc53a605922dbfc441e750\ncommit-date: 2026-11-05\nhost: x86_64-apple-darwin\nlibgit2: 1.9.6 (sys:0.21.0 vendored)\nlibcurl: 8.7.1 (sys:0.4.90+curl-8.21.0 system ssl:(SecureTransport) LibreSSL/3.3.6)\nssl: OpenSSL 3.6.3 9 Jun 2026\nos: Mac OS 15.8.3 [64-bit]",
+        "cargo_dist": "cargo-dist 0.31.0",
+        "cargo_path": "/usr/local/opt/rustup/bin/cargo",
+        "features": "default; no feature override",
+        "github_run": {
+          "job": "build-local",
+          "repository": "albert-einshutoin/qzt",
+          "run_attempt": "1",
+          "run_id": "49126495718"
+        },
+        "recorded_at_utc": "2026-12-13T15:16:02.550390+00:00",
+        "runner": {
+          "architecture": "X64",
+          "name": "GitHub Actions 1000074776",
+          "os": "macOS",
+          "platform": "macOS-15.8.3-x86_64-i386-64bit"
+        },
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "rustc_path": "/usr/local/opt/rustup/bin/rustc",
+        "rustup_cargo": "/Users/runner/.rustup/toolchains/stable-x86_64-apple-darwin/bin/cargo",
+        "rustup_rustc": "/Users/runner/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+        "rustup_toolchain": "stable-x86_64-apple-darwin (overridden by environment variable RUSTUP_TOOLCHAIN)",
+        "schema": "qzt-build-environment-v1",
+        "source_sha": "6cd31d2926f8b84f8ff34746272643c95f402733",
+        "target": "x86_64-apple-darwin"
+      },
+      "sha256": "1b222c59f5fdc4d3e54611e9cf04986c83b37882937fa47c3401a7842bb9e6ba"
+    },
+    "x86_64-pc-windows-msvc": {
+      "record": {
+        "build_command": "dist build --tag=v0.1.0-pre.7 --print=linkage --allow-dirty --output-format=json --artifacts=local --target=x86_64-pc-windows-msvc",
+        "build_flags": {
+          "CARGO_BUILD_TARGET": null,
+          "CARGO_ENCODED_RUSTFLAGS": null,
+          "CARGO_PROFILE_DIST_CODEGEN_UNITS": null,
+          "CARGO_PROFILE_DIST_DEBUG": null,
+          "CARGO_PROFILE_DIST_LTO": null,
+          "CARGO_PROFILE_DIST_OPT_LEVEL": null,
+          "CC": null,
+          "CFLAGS": null,
+          "CXX": null,
+          "CXXFLAGS": null,
+          "MACOSX_DEPLOYMENT_TARGET": null,
+          "RUSTFLAGS": null,
+          "RUSTUP_TOOLCHAIN": "stable-x86_64-pc-windows-msvc",
+          "SDKROOT": null
+        },
+        "build_profile": "dist (release with thin LTO)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\nrelease: 1.100.1\ncommit-hash: 3acc79c0c841844675bc53a605922dbfc441e750\ncommit-date: 2026-11-05\nhost: x86_64-pc-windows-msvc\nlibgit2: 1.9.6 (sys:0.21.0 vendored)\nlibcurl: 8.21.0-DEV (sys:0.4.90+curl-8.21.0 vendored ssl:Schannel)\nos: Windows 10.0.20348 (Windows Server 2022 Datacenter) [64-bit]",
+        "cargo_dist": "cargo-dist 0.31.0",
+        "cargo_path": "C:\\Users\\runneradmin\\.cargo\\bin\\cargo.EXE",
+        "features": "default; no feature override",
+        "github_run": {
+          "job": "build-local",
+          "repository": "albert-einshutoin/qzt",
+          "run_attempt": "1",
+          "run_id": "49126495718"
+        },
+        "recorded_at_utc": "2026-12-13T15:16:11.590626+00:00",
+        "runner": {
+          "architecture": "X64",
+          "name": "GitHub Actions 1000074777",
+          "os": "Windows",
+          "platform": "Windows-2022Server-10.0.20348-SP0"
+        },
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-pc-windows-msvc\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "rustc_path": "C:\\Users\\runneradmin\\.cargo\\bin\\rustc.EXE",
+        "rustup_cargo": "C:\\Users\\runneradmin\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+        "rustup_rustc": "C:\\Users\\runneradmin\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\rustc.exe",
+        "rustup_toolchain": "stable-x86_64-pc-windows-msvc (overridden by environment variable RUSTUP_TOOLCHAIN)",
+        "schema": "qzt-build-environment-v1",
+        "source_sha": "6cd31d2926f8b84f8ff34746272643c95f402733",
+        "target": "x86_64-pc-windows-msvc"
+      },
+      "sha256": "a954d7499543a668169560165aeb7b273234e458b1dcec95250f73e6af03e3f6"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "record": {
+        "build_command": "dist build --tag=v0.1.0-pre.7 --print=linkage --allow-dirty --output-format=json --artifacts=local --target=x86_64-unknown-linux-gnu",
+        "build_flags": {
+          "CARGO_BUILD_TARGET": null,
+          "CARGO_ENCODED_RUSTFLAGS": null,
+          "CARGO_PROFILE_DIST_CODEGEN_UNITS": null,
+          "CARGO_PROFILE_DIST_DEBUG": null,
+          "CARGO_PROFILE_DIST_LTO": null,
+          "CARGO_PROFILE_DIST_OPT_LEVEL": null,
+          "CC": null,
+          "CFLAGS": null,
+          "CXX": null,
+          "CXXFLAGS": null,
+          "MACOSX_DEPLOYMENT_TARGET": null,
+          "RUSTFLAGS": null,
+          "RUSTUP_TOOLCHAIN": "stable-x86_64-unknown-linux-gnu",
+          "SDKROOT": null
+        },
+        "build_profile": "dist (release with thin LTO)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\nrelease: 1.100.1\ncommit-hash: 3acc79c0c841844675bc53a605922dbfc441e750\ncommit-date: 2026-11-05\nhost: x86_64-unknown-linux-gnu\nlibgit2: 1.9.6 (sys:0.21.0 vendored)\nlibcurl: 8.21.0-DEV (sys:0.4.90+curl-8.21.0 vendored ssl:OpenSSL/3.6.3)\nssl: OpenSSL 3.6.3 9 Jun 2026\nos: Ubuntu 22.4.0 (jammy) [64-bit]",
+        "cargo_dist": "cargo-dist 0.31.0",
+        "cargo_path": "/home/runner/.cargo/bin/cargo",
+        "features": "default; no feature override",
+        "github_run": {
+          "job": "build-local",
+          "repository": "albert-einshutoin/qzt",
+          "run_attempt": "1",
+          "run_id": "49126495718"
+        },
+        "recorded_at_utc": "2026-12-13T15:16:02.784627+00:00",
+        "runner": {
+          "architecture": "X64",
+          "name": "GitHub Actions 1000074779",
+          "os": "Linux",
+          "platform": "Linux-6.8.0-1073-azure-x86_64-with-glibc2.35"
+        },
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "rustc_path": "/home/runner/.cargo/bin/rustc",
+        "rustup_cargo": "/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo",
+        "rustup_rustc": "/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc",
+        "rustup_toolchain": "stable-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)",
+        "schema": "qzt-build-environment-v1",
+        "source_sha": "6cd31d2926f8b84f8ff34746272643c95f402733",
+        "target": "x86_64-unknown-linux-gnu"
+      },
+      "sha256": "780801b26105a04d3464ecfad34b8f66e662e8007654a0688ae43319bbcf6fc7"
+    }
+  },
+  "build_manifests": {
+    "aarch64-apple-darwin": {
+      "artifacts": [
+        "qzt-aarch64-apple-darwin.tar.xz",
+        "qzt-aarch64-apple-darwin.tar.xz.sha256"
+      ],
+      "sha256": "ecdf7102ef998abe09eea62a2f585d64a31a424abca72c0cec0aa6a6de1d0c6e"
+    },
+    "global": {
+      "artifacts": [
+        "qzt-aarch64-apple-darwin.tar.xz",
+        "qzt-aarch64-apple-darwin.tar.xz.sha256",
+        "qzt-installer.ps1",
+        "qzt-installer.sh",
+        "qzt-x86_64-apple-darwin.tar.xz",
+        "qzt-x86_64-apple-darwin.tar.xz.sha256",
+        "qzt-x86_64-pc-windows-msvc.zip",
+        "qzt-x86_64-pc-windows-msvc.zip.sha256",
+        "qzt-x86_64-unknown-linux-gnu.tar.xz",
+        "qzt-x86_64-unknown-linux-gnu.tar.xz.sha256",
+        "sha256.sum",
+        "source.tar.gz",
+        "source.tar.gz.sha256"
+      ],
+      "sha256": "b23a298f34c687d7ac51a18adf109210b174e49a3d02ea9f370a817369c940ff"
+    },
+    "x86_64-apple-darwin": {
+      "artifacts": [
+        "qzt-x86_64-apple-darwin.tar.xz",
+        "qzt-x86_64-apple-darwin.tar.xz.sha256"
+      ],
+      "sha256": "b0e04e4e83cdc009c302439cb1a56e57d0c398d8d5f12155d68353c8a8f5f74c"
+    },
+    "x86_64-pc-windows-msvc": {
+      "artifacts": [
+        "qzt-x86_64-pc-windows-msvc.zip",
+        "qzt-x86_64-pc-windows-msvc.zip.sha256"
+      ],
+      "sha256": "9f4d32e6a7474e96dc3ec20daa1093a6689d3e1c2b16c8aa77aac562bcca5f63"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "artifacts": [
+        "qzt-x86_64-unknown-linux-gnu.tar.xz",
+        "qzt-x86_64-unknown-linux-gnu.tar.xz.sha256"
+      ],
+      "sha256": "6c934095f50b112e4f67cef0f473fbe0aa7cc214b4f82d594b252d1faa283ad6"
+    }
+  },
+  "host_generated_dist_manifest": "not built; host/publish not run",
+  "planned_public_asset_names": [
+    "dist-manifest.json",
+    "qzt-aarch64-apple-darwin.tar.xz",
+    "qzt-aarch64-apple-darwin.tar.xz.sha256",
+    "qzt-installer.ps1",
+    "qzt-installer.sh",
+    "qzt-x86_64-apple-darwin.tar.xz",
+    "qzt-x86_64-apple-darwin.tar.xz.sha256",
+    "qzt-x86_64-pc-windows-msvc.zip",
+    "qzt-x86_64-pc-windows-msvc.zip.sha256",
+    "qzt-x86_64-unknown-linux-gnu.tar.xz",
+    "qzt-x86_64-unknown-linux-gnu.tar.xz.sha256",
+    "sha256.sum",
+    "source.tar.gz",
+    "source.tar.gz.sha256"
+  ],
+  "source_sha": "6cd31d2926f8b84f8ff34746272643c95f402733",
+  "staged_assets": {
+    "qzt-aarch64-apple-darwin.tar.xz": {
+      "sha256": "a86ce7bf1702b7695c03e2ddde518f15e0789c9076b798cd9ab326a073483623",
+      "size": 533948
+    },
+    "qzt-aarch64-apple-darwin.tar.xz.sha256": {
+      "sha256": "f2ad9a0fc976d87f624c6fd5102c0df327523d7b85e24c638bc5b9165d3be2af",
+      "size": 99
+    },
+    "qzt-installer.ps1": {
+      "sha256": "93814b2bd20ac685157b6d27e761b0c978c4a3aeb69cede7eb92b1efe117d7e7",
+      "size": 21569
+    },
+    "qzt-installer.sh": {
+      "sha256": "0fb992354a1015f99ae27a6da47824eb4239a84b63896de84126ab04bc2295e4",
+      "size": 52836
+    },
+    "qzt-x86_64-apple-darwin.tar.xz": {
+      "sha256": "e1570e90b1c6fde6e17afb137e2077cba0a701a23667ded88d2039cf6247f88c",
+      "size": 660496
+    },
+    "qzt-x86_64-apple-darwin.tar.xz.sha256": {
+      "sha256": "5d4c7c56106ce959067d1439420cfbfc9673b85261f6fc0fd924cae1c0d6d878",
+      "size": 98
+    },
+    "qzt-x86_64-pc-windows-msvc.zip": {
+      "sha256": "f6a6889031252c95216666b7162e8727cd54be158d76672ed9b75dedf8377b87",
+      "size": 697484
+    },
+    "qzt-x86_64-pc-windows-msvc.zip.sha256": {
+      "sha256": "adfb473b5b599ae3251004eb1e31e1ef1e3fb43968adfb12f37749b82e3cc3e3",
+      "size": 98
+    },
+    "qzt-x86_64-unknown-linux-gnu.tar.xz": {
+      "sha256": "9fc090b366ad27bfb16222abcf7a035c111bd3b098988b768c556955304a1e66",
+      "size": 710888
+    },
+    "qzt-x86_64-unknown-linux-gnu.tar.xz.sha256": {
+      "sha256": "52a24924df604aef66b5bb8a891da0ea2f42d1b9168d68f3bdf35f51799be82a",
+      "size": 103
+    },
+    "sha256.sum": {
+      "sha256": "95dd6120d0cf7f4c546ed2d4ee5cd710e2ef5be82b41e092f980b54c5532a9ea",
+      "size": 475
+    },
+    "source.tar.gz": {
+      "sha256": "30d1492e85d623bfef158503c7cc85768499d7fba35e73b54c7b0c50e905d79c",
+      "size": 5668411
+    },
+    "source.tar.gz.sha256": {
+      "sha256": "a5867271ea37567c16c20f720faf2546a58e71c2c40bd7fa72fd87ac62eee09a",
+      "size": 81
+    }
+  },
+  "tag": "v0.1.0-pre.7"
+}

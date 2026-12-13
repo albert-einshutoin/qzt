@@ -2,15 +2,20 @@
 
 ## Unreleased
 
-Future work after the selected pre.7 preview belongs here.
+Future work after the published pre.7 preview belongs here.
+
+- Record the verification of the published pre.7 and keep its evidence in Git:
+  `verify-published-release.yml` now checks the actual v0.1.0-pre.7 Release URLs
+  on all four native targets, and the candidate and published JSON records are
+  stored under `docs/releases/raw/pre7/`. README, CLI reference and guides point
+  to the published pre.7. No library, CLI or format change.
 
 ## 0.1.0-pre.7 - 2026-12-13
 
-Unpublished candidate technical preview. Publication is gated on exact-source
-candidate evidence; actual Release URLs are verified separately after any
-publication. This is a GitHub binary prerelease candidate, not a crates.io
-publication. See the [candidate notes](docs/releases/v0.1.0-pre.7-candidate.md)
-for migration examples.
+Technical preview. The exact-source candidate and the actual Release URL checks
+passed on all four native targets; see the [published record](docs/releases/v0.1.0-pre.7-published.md).
+This is a GitHub binary prerelease, not a crates.io publication. See the
+[candidate notes](docs/releases/v0.1.0-pre.7-candidate.md) for migration examples.
 
 ### Breaking
 
