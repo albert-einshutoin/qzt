@@ -299,6 +299,27 @@ impl QztReader {
         Ok(bytes)
     }
 
+    /// Returns the stored Document Index entries in logical source order.
+    ///
+    /// Returns `None` when the container has no Document Index. Entries are the
+    /// values validated at open; no content chunk is decoded. Each entry's
+    /// `logical_offset`, `byte_length` and `checksum` can be passed to
+    /// [`Self::read_range_verified`].
+    #[must_use]
+    pub fn documents(&self) -> Option<&[DocumentEntry]> {
+        document_entries(&self.details)
+    }
+
+    /// Returns the stored Document Index entry for `doc_id`.
+    ///
+    /// Returns `None` when the container has no Document Index or no entry has
+    /// exactly this `doc_id`. Resolves the same entry as [`Self::read_document`]
+    /// and decodes no content chunk.
+    #[must_use]
+    pub fn document(&self, doc_id: &str) -> Option<&DocumentEntry> {
+        lookup_document(&self.details, doc_id)
+    }
+
     /// Restores the exact original bytes associated with `doc_id`.
     ///
     /// # Errors
@@ -567,6 +588,27 @@ impl<R: ReadAt> QztFileReader<R> {
         let bytes = self.read_range(offset, length)?;
         verify_expected_checksum(&bytes, expected)?;
         Ok(bytes)
+    }
+
+    /// Returns the stored Document Index entries in logical source order.
+    ///
+    /// Returns `None` when the container has no Document Index. Entries are the
+    /// values validated at open; no content chunk is decoded. Each entry's
+    /// `logical_offset`, `byte_length` and `checksum` can be passed to
+    /// [`Self::read_range_verified`].
+    #[must_use]
+    pub fn documents(&self) -> Option<&[DocumentEntry]> {
+        document_entries(&self.details)
+    }
+
+    /// Returns the stored Document Index entry for `doc_id`.
+    ///
+    /// Returns `None` when the container has no Document Index or no entry has
+    /// exactly this `doc_id`. Resolves the same entry as [`Self::read_document`]
+    /// and decodes no content chunk.
+    #[must_use]
+    pub fn document(&self, doc_id: &str) -> Option<&DocumentEntry> {
+        lookup_document(&self.details, doc_id)
     }
 
     /// Restores the exact original bytes associated with `doc_id`.
@@ -1118,19 +1160,23 @@ fn decode_compressed_entry(
     Ok(decoded)
 }
 
-fn find_document<'a>(details: &'a SkeletonDetails, doc_id: &str) -> Result<&'a DocumentEntry> {
-    let document_index = details
+fn document_entries(details: &SkeletonDetails) -> Option<&[DocumentEntry]> {
+    details
         .document_index
         .as_ref()
-        .ok_or(QztError::MissingRequiredBlock)?;
-    let index = *details
-        .document_lookup
-        .get(doc_id)
-        .ok_or(QztError::DocumentNotFound)?;
-    document_index
-        .documents
-        .get(index)
-        .ok_or(QztError::DocumentNotFound)
+        .map(|index| index.documents.as_slice())
+}
+
+fn lookup_document<'a>(details: &'a SkeletonDetails, doc_id: &str) -> Option<&'a DocumentEntry> {
+    let position = *details.document_lookup.get(doc_id)?;
+    document_entries(details)?.get(position)
+}
+
+fn find_document<'a>(details: &'a SkeletonDetails, doc_id: &str) -> Result<&'a DocumentEntry> {
+    if details.document_index.is_none() {
+        return Err(QztError::MissingRequiredBlock);
+    }
+    lookup_document(details, doc_id).ok_or(QztError::DocumentNotFound)
 }
 
 fn verify_expected_checksum(bytes: &[u8], expected: &Checksum) -> Result<()> {
@@ -1505,5 +1551,66 @@ mod document_hasher_tests {
         let results = feed_in_chunks(&index, data, 8);
         assert!(!results.contains_key(&0));
         assert_eq!(results.get(&1).copied(), Some(expected(data, 0, 4)));
+    }
+}
+
+#[cfg(test)]
+mod document_accessor_tests {
+    use super::*;
+    use crate::writer::{DocumentSpan, WriterBuilder, WriterOptions, pack_bytes};
+
+    fn indexed_reader() -> QztReader {
+        let container = WriterBuilder::new()
+            .document_spans(vec![
+                DocumentSpan::new("one", 0, 4),
+                DocumentSpan::new("two", 4, 4),
+            ])
+            .pack(b"one\ntwo\n")
+            .expect("pack indexed container");
+        QztReader::open(container).expect("open indexed container")
+    }
+
+    #[test]
+    fn accessor_and_read_document_resolve_the_same_entry() {
+        let reader = indexed_reader();
+        let entry = reader.document("two").expect("entry");
+        let found = find_document(&reader.details, "two").expect("find");
+        assert!(std::ptr::eq(entry, found));
+        assert_eq!((entry.logical_offset, entry.byte_length), (4, 4));
+        assert_eq!(reader.read_document("two").expect("read"), b"two\n");
+        assert_eq!(reader.documents().map(<[DocumentEntry]>::len), Some(2));
+    }
+
+    #[test]
+    fn missing_index_is_none_for_accessors_and_an_error_for_reads() {
+        let container = pack_bytes(b"plain\n", WriterOptions::default()).expect("pack");
+        let reader = QztReader::open(container).expect("open");
+        assert_eq!(reader.documents(), None);
+        assert_eq!(reader.document("one"), None);
+        assert_eq!(
+            find_document(&reader.details, "one"),
+            Err(QztError::MissingRequiredBlock)
+        );
+    }
+
+    #[test]
+    fn unknown_id_is_none_for_accessors_and_not_found_for_reads() {
+        let reader = indexed_reader();
+        assert_eq!(reader.document("three"), None);
+        assert_eq!(
+            find_document(&reader.details, "three"),
+            Err(QztError::DocumentNotFound)
+        );
+    }
+
+    #[test]
+    fn stale_lookup_position_is_none_rather_than_a_panic() {
+        let mut reader = indexed_reader();
+        reader.details.document_lookup.insert("ghost".to_owned(), 99);
+        assert_eq!(reader.document("ghost"), None);
+        assert_eq!(
+            find_document(&reader.details, "ghost"),
+            Err(QztError::DocumentNotFound)
+        );
     }
 }
