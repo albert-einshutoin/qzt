@@ -14,24 +14,38 @@ for migration examples.
 
 ### Breaking
 
-These four changes come from #344 / PR #345. QZT v0.1 and QZI v1/v2 bytes are
-unchanged.
+These six changes come from #344 / PR #345. QZT v0.1 and QZI v1/v2 bytes are
+unchanged. Items 1-4 are compile-time API changes; items 5-6 change which
+inputs are accepted.
 
-- `build_search_sidecar_from_file_with_line_limit(reader, kind, max_line_bytes)`
-  is removed. Use `build_search_sidecar_from_file_with_options(reader, kind,
-  SidecarBuildOptions { max_line_bytes, ..Default::default() })`.
-- `RawTokenIndex::from_parts` takes a sixth argument, `limits:
-  IndexBuildLimits`. `RawNgramIndex::from_parts` keeps its signature and reads
-  `options.limits`.
-- `TokenIndexBuildOptions` and `NgramIndexBuildOptions` gain a public
-  `limits: IndexBuildLimits` field. Struct literals and patterns that name
-  every field without `..` no longer compile.
-- Index construction enforces `IndexBuildLimits` by default (1,000,000
-  granules, 262,144 distinct keys, 8,000,000 key/granule pairs, 16 MiB
-  distinct key bytes, 128 MiB encoded bytes). A token or n-gram build, a QZI
-  build, transient `qzt search` and `qzt sidecar-rebuild` return
-  `ResourceLimitExceeded` (CLI exit 1) when any default is exceeded, including
-  for inputs that pre.6 accepted. Set larger limits explicitly to admit them.
+1. `build_search_sidecar_from_file_with_line_limit(reader, kind, max_line_bytes)`
+   is removed. Use `build_search_sidecar_from_file_with_options(reader, kind,
+   SidecarBuildOptions { max_line_bytes, ..Default::default() })`.
+2. `RawTokenIndex::from_parts` takes a sixth argument, `limits:
+   IndexBuildLimits`.
+3. `TokenIndexBuildOptions` and `NgramIndexBuildOptions` gain a public
+   `limits: IndexBuildLimits` field.
+4. `ReleaseBenchmarkOptions` gains a public `index_build_limits:
+   IndexBuildLimits` field, used for both of its sidecar builds.
+
+   For items 3-4, struct literals that name every field and patterns that list
+   every field without `..` no longer compile (E0063 / E0027). Add the field
+   (for example `limits: IndexBuildLimits::default()`) or use `..`.
+5. Index construction enforces `IndexBuildLimits` by default (1,000,000
+   granules, 262,144 distinct keys, 8,000,000 key/granule pairs, 16 MiB
+   distinct key bytes, 128 MiB encoded bytes). Token and n-gram builds, QZI
+   builds, `run_release_benchmark`, transient `qzt search` and
+   `qzt sidecar-rebuild` return `ResourceLimitExceeded` (CLI exit 1) when any
+   limit is exceeded, including for inputs that pre.6 accepted. With every
+   limit set to `u64::MAX` (CLI: `18446744073709551615`), a check fails only if
+   its running total overflows `u64`.
+6. `RawNgramIndex::from_parts` now rejects `n = 0` with
+   `ResourceLimitExceeded`; pre.6 accepted it. Because in-memory
+   `QziSidecar::open` / `open_with_limits` rebuild the index through
+   `from_parts`, they now also reject a QZI that declares n-gram width 0. The
+   file-backed `QziFileSidecar` and the source n-gram builders already
+   rejected width 0 in pre.6. Raising limits does not restore this: pass a
+   positive width, and regenerate any width-0 QZI from its source data.
 
 ### Changes
 
@@ -84,6 +98,27 @@ unchanged.
   explicit `IndexBuildLimits`. Reader/query limits and QZT/QZI formats remain
   unchanged. Scalar n-grams are emitted incrementally before admission rather
   than building a temporary full-line key vector.
+- Record the W3 verification of the published pre.6 and keep its evidence in
+  Git (PR #341): `verify-published-release.yml` checks the actual Release URLs
+  on all four native targets, and the candidate and published JSON records are
+  stored under `docs/releases/raw/pre6/`. README, CLI reference and guides
+  point to the published pre.6. No library, CLI or format change.
+- Add an External Validation kit for the published pre.6 (PR #343):
+  `docs/guides/external-validation.md` and its report template. Documentation
+  only; the kit does not itself record a validation result.
+- Add the `examples/decision-evidence` example (#346, PR #347). On a fictional
+  7-document record it recovers decision details that a short summary drops
+  by verifying specified original bytes; 6 of its 8 questions are answered
+  that way and 2 stay unknown. Example only.
+- Add the `examples/public-history-evidence` example (PR #349). It goes from a
+  search over a fixed snapshot of public development history (Issue #344,
+  PR #345 and one commit) to the verified original text. Example only.
+- Add the `examples/agent-decision-evaluation` record (PR #350): one closed-PR
+  decision evaluated with 9 answering and 3 scoring agents in fresh contexts.
+  Evaluation record only; it is not a human-user or third-party validation.
+- Add the `examples/gib-scale-evaluation` record (PR #351): preparation,
+  search, grounded answers and source restore on 1,181,143,804 bytes of raw
+  text (23,743 articles). Evaluation record only; no product change.
 - Update the zstd crates compiled into the qzt binaries to the minimum
   versions that clear the OSV advisories reported against them (PR #352): zstd
   0.13.3 → 0.13.4, zstd-safe 7.2.4 → 7.4.0 and zstd-sys 2.0.16 → 2.1.2, which
@@ -94,12 +129,16 @@ unchanged.
   serde_json (1.0.150 → 1.0.157) and rustix (1.1.4 → 1.1.6, through tempfile)
   also move to fixed versions; they are not in the binaries. `Cargo.toml` is
   unchanged.
-- Add the `onecomp-comparable` Cargo example (PR #353). It runs qzt on the same
-  observations, seed and needles as OneCompression's `benchmark/compaction`
-  (`formal-v1`) and records storage ratio, exact restore, range restore, QZI
-  needle recall and pack/index latency. It shows OneComp's published LogHub
-  figures only when the corpus SHA-256, observation ids, seed and
-  `--context-chars` match that run. No library, CLI or dependency change.
+- Add the `onecomp-comparable` Cargo example (PR #353). It mirrors the options
+  of OneCompression's `benchmark/compaction` (`formal-v1`) and records storage
+  ratio, exact restore, range restore, QZI needle recall and pack/index
+  latency. For a given seed it samples the same needles as the reference only
+  when both read the corpus files in the same order: files are sorted by the
+  bytes of each path component, which matches Python's `sorted()` for UTF-8
+  names on Unix but not CPython on Windows (case-insensitive) or non-UTF-8
+  names. It shows OneComp's published LogHub figures only when the corpus
+  SHA-256, observation ids, seed and `--context-chars` match that run. No
+  library, CLI or dependency change.
 
 These changes are local source work after published pre.6; the public pre.6
 binary does not have the new construction options. See
