@@ -21,6 +21,24 @@
   v0.1.0-pre.7 or earlier are rejected with `ContainerCorrupt` and must be
   rebuilt.
 
+### Documentation
+
+- Correct the pre.7 entry for `documents()` and `document(doc_id)` (#354,
+  PR #358). `documents()` returns entries in stored (caller-supplied) order,
+  not sorted by `logical_offset`, and ranges may overlap. Open checks only the
+  Document Index block (block checksum, schema, container binding and unique
+  ids), not each entry's ranges, line coordinates, `doc_id_hash` or
+  `checksum`. For an untrusted container, `verify(VerifyLevel::Deep)` checks
+  each entry's `doc_id_hash`, document `checksum`, logical range bounds and
+  chunk range, but only bounds-checks line coordinates. `read_range_verified`
+  checks the bytes restored from the requested range against the caller's
+  expected checksum. It does not verify the range's original position or any
+  other entry metadata. If you pass the entry's `logical_offset`,
+  `byte_length` and `checksum`, success shows only that the bytes at that
+  range match the stored checksum. The `documents()` and `document(doc_id)`
+  accessors themselves read and decode no content chunk. Docs and tests only:
+  behavior is unchanged.
+
 ## 0.1.0-pre.7 - 2026-12-13
 
 Unpublished candidate technical preview. Publication is gated on exact-source
