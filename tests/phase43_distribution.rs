@@ -10,6 +10,9 @@ const PRE2_SMOKE: &str = include_str!("../docs/guides/examples/smoke-release-tou
 const PRE3_SMOKE: &str = include_str!("../docs/guides/examples/smoke-pre3-release-tour.sh");
 const PRE5_SMOKE: &str = include_str!("../docs/guides/examples/smoke-pre5-release-tour.sh");
 const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
+const CARGO_DIST_LINUX_INSTALL: &str = include_str!("../scripts/install-cargo-dist-linux.sh");
+const RELEASE_PLAN_INSTALL: &str = include_str!("../scripts/release-plan-install.yml");
+const RELEASE_BUILD_INSTALL: &str = include_str!("../scripts/release-build-install.yml");
 const README: &str = include_str!("../README.md");
 const JAPANESE_README: &str = include_str!("../README.ja.md");
 
@@ -19,6 +22,37 @@ const RELEASE_TARGETS: [&str; 4] = [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc",
 ];
+
+/// Returns the `runner:` of the matrix entry whose `- target:` line names
+/// `target`. Matching whole trimmed lines keeps `macos-15` from also matching
+/// `macos-15-intel`, which a file-wide `contains` cannot distinguish.
+fn matrix_runner<'a>(workflow: &'a str, target: &str) -> &'a str {
+    let target_line = format!("- target: {target}");
+    let mut lines = workflow.lines().map(str::trim);
+    let matches = lines.clone().filter(|line| *line == target_line).count();
+    assert_eq!(matches, 1, "expected exactly one matrix entry for {target}");
+    lines
+        .by_ref()
+        .find(|line| *line == target_line)
+        .expect("target line counted above");
+    lines
+        .take_while(|line| !line.starts_with("- "))
+        .find_map(|line| line.strip_prefix("runner: "))
+        .unwrap_or_else(|| panic!("matrix entry for {target} has no runner"))
+}
+
+/// Returns the first `runs-on:` value inside the top-level job `job`.
+fn job_runs_on<'a>(workflow: &'a str, job: &str) -> &'a str {
+    let header = format!("  {job}:");
+    let mut lines = workflow.lines();
+    lines
+        .find(|line| *line == header)
+        .unwrap_or_else(|| panic!("workflow has no job {job}"));
+    lines
+        .take_while(|line| line.is_empty() || line.starts_with("    "))
+        .find_map(|line| line.trim().strip_prefix("runs-on: "))
+        .unwrap_or_else(|| panic!("job {job} has no runs-on"))
+}
 
 #[test]
 fn distribution_is_reproducibly_pinned_for_the_preview_candidate() {
@@ -185,9 +219,13 @@ fn candidate_workflow_builds_exact_unpublished_source_on_native_runners() {
         ("x86_64-unknown-linux-gnu", "ubuntu-22.04"),
         ("x86_64-pc-windows-msvc", "windows-2022"),
     ] {
-        assert!(CANDIDATE_WORKFLOW.contains(target));
-        assert!(CANDIDATE_WORKFLOW.contains(runner));
+        assert_eq!(
+            matrix_runner(CANDIDATE_WORKFLOW, target),
+            runner,
+            "candidate build-local runner for {target}"
+        );
     }
+    assert_eq!(job_runs_on(CANDIDATE_WORKFLOW, "compatibility"), "macos-15");
     for forbidden in [
         "contents: write",
         "dist host",
@@ -239,8 +277,11 @@ fn published_release_verification_keeps_product_and_verifier_separate() {
         ("x86_64-unknown-linux-gnu", "ubuntu-22.04"),
         ("x86_64-pc-windows-msvc", "windows-2022"),
     ] {
-        assert!(PUBLISHED_WORKFLOW.contains(target));
-        assert!(PUBLISHED_WORKFLOW.contains(runner));
+        assert_eq!(
+            matrix_runner(PUBLISHED_WORKFLOW, target),
+            runner,
+            "published verifier runner for {target}"
+        );
     }
     for forbidden in [
         "contents: write",
@@ -266,4 +307,56 @@ fn published_release_verification_keeps_product_and_verifier_separate() {
     assert!(PRE3_SMOKE.contains("qzt 0.1.0-pre.3"));
     assert!(PRE3_SMOKE.contains("qzt-attestation-v1"));
     assert!(PRE5_SMOKE.contains("qzt 0.1.0-pre.5"));
+}
+
+#[test]
+fn apple_silicon_release_builds_use_the_pinned_dist_runner() {
+    // The generated release.yml takes its build matrix from `dist plan`, so the
+    // Apple Silicon runner is fixed by this dist table rather than the workflow.
+    let section: Vec<&str> = DIST_CONFIG
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[dist.github-custom-runners]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    assert_eq!(section, ["aarch64-apple-darwin = \"macos-15\""]);
+}
+
+#[test]
+fn cargo_dist_installs_create_the_cargo_bin_directory_first() {
+    // Current macOS runner images no longer pre-create ~/.cargo/bin, so every
+    // Unix cargo-dist install must create it immediately before copying.
+    const MKDIR: &str = "install -d -m 0755 \"${HOME}/.cargo/bin\"";
+    for (name, source, expected_installs) in [
+        ("release.yml", RELEASE_WORKFLOW, 2),
+        ("release-candidate.yml", CANDIDATE_WORKFLOW, 1),
+        ("install-cargo-dist-linux.sh", CARGO_DIST_LINUX_INSTALL, 1),
+        ("release-plan-install.yml", RELEASE_PLAN_INSTALL, 1),
+        ("release-build-install.yml", RELEASE_BUILD_INSTALL, 1),
+    ] {
+        let lines: Vec<&str> = source.lines().map(str::trim).collect();
+        let installs: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                line.starts_with("install -m 0755 ")
+                    && line.ends_with("\"${HOME}/.cargo/bin/dist\"")
+            })
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(
+            installs.len(),
+            expected_installs,
+            "{name}: unexpected number of cargo-dist installs"
+        );
+        for index in installs {
+            assert!(
+                index > 0 && lines[index - 1] == MKDIR,
+                "{name}: cargo-dist install on line {} is not preceded by {MKDIR}",
+                index + 1
+            );
+        }
+    }
 }

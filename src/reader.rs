@@ -12,7 +12,6 @@ use crate::error::{QztError, Result};
 use crate::fixed::PhysicalRange;
 use crate::chunker::NewlineMode;
 use crate::codec::decode_chunk;
-use crate::format::FOOTER_TRAILER_LEN;
 use crate::io::{ReadAt, hash_read_at_range, open_file_with_len};
 use crate::limits::ResourceLimits;
 use crate::primitives::{checked_logical_end, checked_physical_end, u64_to_usize, usize_to_u64};
@@ -509,33 +508,29 @@ impl QztReader {
         &self.details
     }
 
-    /// BLAKE3 of the bytes from the Footer Payload offset up to the start of
-    /// the 64-byte Footer Trailer: `[footer_payload_offset, file_len - 64)`.
+    /// BLAKE3-256 of the Footer Payload:
+    /// `[footer_payload_offset, footer_payload_offset + footer_payload_size)`,
+    /// the range Core Spec §6.1 defines and §9.1 checks against the Footer
+    /// Trailer digest.
     ///
     /// This is the value a QZI sidecar built from this container stores in
     /// `source_qzt_footer_checksum`, so a caller can bind derived data to this
-    /// container the same way sidecars do.
+    /// container the same way sidecars do. It always equals the Footer Payload
+    /// digest stored in the Footer Trailer, whatever the physical block order
+    /// and whatever bytes lie between the Footer Payload and the Trailer. It is
+    /// not a hash of the whole container and does not by itself prove any byte
+    /// outside the Footer Payload.
     ///
-    /// It equals the Footer Payload digest stored in the Footer Trailer only
-    /// when the Footer Payload ends right before the Trailer. qzt's own writers
-    /// always produce that layout, but the reader also accepts files with
-    /// unreferenced bytes between the two; for those files this value differs
-    /// from the Trailer digest. It is not a hash of the whole container and does
-    /// not by itself prove any byte outside the hashed range.
+    /// The digest is the one computed and checked against the Trailer when the
+    /// reader was opened; this call does no I/O and no hashing.
     ///
-    /// The range is hashed again on each call; it is not cached.
+    /// # Errors
+    ///
+    /// None at present: every successful open has already verified the digest.
+    /// The method returns `Result` so its signature stays the one published in
+    /// 0.1.0-pre.7.
     pub fn footer_checksum(&self) -> Result<Checksum> {
-        let end = self
-            .bytes
-            .len()
-            .checked_sub(FOOTER_TRAILER_LEN)
-            .ok_or(QztError::InvalidFooterTrailer)?;
-        let start = u64_to_usize(self.details.footer_payload_offset)?;
-        let footer = self
-            .bytes
-            .get(start..end)
-            .ok_or(QztError::InvalidFooterPayload)?;
-        Ok(Checksum::blake3(footer))
+        Ok(self.details.footer_payload_checksum.clone())
     }
 
     fn decode_entry(&self, entry: &ChunkEntry) -> Result<Vec<u8>> {
@@ -870,29 +865,29 @@ impl<R: ReadAt> QztFileReader<R> {
         &self.details
     }
 
-    /// BLAKE3 of the bytes from the Footer Payload offset up to the start of
-    /// the 64-byte Footer Trailer: `[footer_payload_offset, file_len - 64)`.
+    /// BLAKE3-256 of the Footer Payload:
+    /// `[footer_payload_offset, footer_payload_offset + footer_payload_size)`,
+    /// the range Core Spec §6.1 defines and §9.1 checks against the Footer
+    /// Trailer digest.
     ///
     /// This is the value a QZI sidecar built from this container stores in
     /// `source_qzt_footer_checksum`, so a caller can bind derived data to this
-    /// container the same way sidecars do.
+    /// container the same way sidecars do. It always equals the Footer Payload
+    /// digest stored in the Footer Trailer, whatever the physical block order
+    /// and whatever bytes lie between the Footer Payload and the Trailer. It is
+    /// not a hash of the whole container and does not by itself prove any byte
+    /// outside the Footer Payload.
     ///
-    /// It equals the Footer Payload digest stored in the Footer Trailer only
-    /// when the Footer Payload ends right before the Trailer. qzt's own writers
-    /// always produce that layout, but the reader also accepts files with
-    /// unreferenced bytes between the two; for those files this value differs
-    /// from the Trailer digest. It is not a hash of the whole container and does
-    /// not by itself prove any byte outside the hashed range.
+    /// The digest is the one computed and checked against the Trailer when the
+    /// reader was opened; this call does no I/O and no hashing.
     ///
-    /// The range is re-read from the source and hashed with a bounded buffer
-    /// on each call; it is not cached, so it reflects the source as it is at
-    /// call time. Read errors are returned as `Err`.
+    /// # Errors
+    ///
+    /// None at present: every successful open has already verified the digest.
+    /// The method returns `Result` so its signature stays the one published in
+    /// 0.1.0-pre.7.
     pub fn footer_checksum(&self) -> Result<Checksum> {
-        let end = self
-            .len
-            .checked_sub(FOOTER_TRAILER_LEN as u64)
-            .ok_or(QztError::InvalidFooterTrailer)?;
-        self.hash_physical_range(self.details.footer_payload_offset, end)
+        Ok(self.details.footer_payload_checksum.clone())
     }
 
     pub(crate) fn decode_entry(&self, entry: &ChunkEntry) -> Result<Vec<u8>> {
@@ -1841,9 +1836,10 @@ mod document_accessor_tests {
 #[cfg(test)]
 mod footer_checksum_tests {
     use super::*;
-    use crate::fixed::FooterTrailer;
-    use crate::schema::FooterPayload;
-    use crate::sidecar::{QziSidecar, SidecarIndexKind, build_search_sidecar};
+    use crate::fixed::{FooterTrailer, Header};
+    use crate::format::{FOOTER_TRAILER_LEN, HEADER_LEN};
+    use crate::schema::{BlockDescriptor, BlockRef, FooterPayload, IndexRoot};
+    use crate::sidecar::{QziFileSidecar, QziSidecar, SidecarIndexKind, build_search_sidecar};
     use crate::writer::{WriterOptions, pack_bytes};
 
     const PADDING_LEN: usize = 1;
@@ -1853,18 +1849,52 @@ mod footer_checksum_tests {
             .expect("decode trailer")
     }
 
+    fn payload_range(trailer: &FooterTrailer) -> std::ops::Range<usize> {
+        let start = usize::try_from(trailer.footer_payload_offset).expect("offset");
+        start..start + usize::try_from(trailer.footer_payload_size).expect("size")
+    }
+
+    /// The binding range used before #360: Footer Payload offset up to the
+    /// Trailer.
+    fn pre_360_binding(container: &[u8]) -> Checksum {
+        let start = payload_range(&trailer_of(container)).start;
+        Checksum::blake3(&container[start..container.len() - FOOTER_TRAILER_LEN])
+    }
+
+    /// Asserts both readers and both QZI sidecar openers bind `container` to
+    /// BLAKE3 of exactly the Footer Payload range, and returns that checksum.
+    fn assert_binds_payload_only(container: &[u8]) -> Checksum {
+        let trailer = trailer_of(container);
+        let payload = Checksum::blake3(&container[payload_range(&trailer)]);
+        assert_eq!(payload.value, trailer.footer_payload_checksum_blake3);
+
+        let reader = QztReader::open(container).expect("open in-memory");
+        reader.verify(VerifyLevel::Deep).expect("deep verify");
+        let file = QztFileReader::open_read_at(container, container.len() as u64)
+            .expect("open read_at");
+        assert_eq!(reader.footer_checksum().expect("in-memory checksum"), payload);
+        assert_eq!(file.footer_checksum().expect("read_at checksum"), payload);
+
+        let sidecar_bytes =
+            build_search_sidecar(container, SidecarIndexKind::Token).expect("build sidecar");
+        let sidecar = QziSidecar::open(container, &sidecar_bytes).expect("open sidecar");
+        assert_eq!(sidecar.manifest.source_qzt_footer_checksum, payload);
+        QziFileSidecar::open_read_at(sidecar_bytes.as_slice(), sidecar_bytes.len() as u64, &file)
+            .expect("open file sidecar");
+        payload
+    }
+
     /// Rebuilds `container` with `PADDING_LEN` zero bytes between the Footer
     /// Payload and the Trailer. `final_file_size` and the Trailer digest are
     /// updated so the result is still a container the readers accept.
     fn pad_before_trailer(container: &[u8]) -> Vec<u8> {
         let trailer = trailer_of(container);
-        let start = usize::try_from(trailer.footer_payload_offset).expect("offset");
-        let end = start + usize::try_from(trailer.footer_payload_size).expect("size");
-        assert_eq!(end, container.len() - FOOTER_TRAILER_LEN, "writer output is adjacent");
-        let mut payload = FooterPayload::decode(&container[start..end]).expect("decode payload");
+        let range = payload_range(&trailer);
+        assert_eq!(range.end, container.len() - FOOTER_TRAILER_LEN, "writer output is adjacent");
+        let mut payload = FooterPayload::decode(&container[range.clone()]).expect("decode payload");
         let mut payload_bytes = payload.encode().expect("encode payload");
         loop {
-            let file_len = start + payload_bytes.len() + PADDING_LEN + FOOTER_TRAILER_LEN;
+            let file_len = range.start + payload_bytes.len() + PADDING_LEN + FOOTER_TRAILER_LEN;
             payload.final_file_size = file_len as u64;
             let next = payload.encode().expect("encode payload");
             if next == payload_bytes {
@@ -1877,52 +1907,132 @@ mod footer_checksum_tests {
             footer_payload_size: payload_bytes.len() as u64,
             footer_payload_checksum_blake3: Checksum::blake3(&payload_bytes).value,
         };
-        let mut padded = container[..start].to_vec();
+        let mut padded = container[..range.start].to_vec();
         padded.extend_from_slice(&payload_bytes);
         padded.extend_from_slice(&[0; PADDING_LEN]);
         padded.extend_from_slice(&padded_trailer.encode());
         padded
     }
 
-    #[test]
-    fn writer_output_footer_checksum_equals_trailer_digest() {
-        let container = pack_bytes(b"footer\nidentity\n", WriterOptions::default()).expect("pack");
-        let trailer = trailer_of(&container);
+    /// Rebuilds writer output with the Footer Payload right after the Header,
+    /// followed by chunks, Metadata, Chunk Table and Index Root. Core Spec
+    /// §6.1 lets writers choose this physical order.
+    fn invert_block_order(container: &[u8]) -> Vec<u8> {
+        let header = Header::decode(&container[..HEADER_LEN]).expect("header");
+        let footer = FooterPayload::decode(&container[payload_range(&trailer_of(container))])
+            .expect("footer payload");
+        let slice = |offset: u64, size: u64| {
+            container[usize::try_from(offset).expect("offset")
+                ..usize::try_from(offset + size).expect("end")]
+                .to_vec()
+        };
+        let metadata = slice(header.metadata_offset, header.metadata_size);
+        let index_root =
+            IndexRoot::decode(&slice(footer.index_root.offset, footer.index_root.size))
+                .expect("index root");
+        assert_eq!(index_root.blocks.len(), 1, "only a Chunk Table block is moved");
+        let details = crate::skeleton::open_skeleton_details(container).expect("details");
 
-        let in_memory = QztReader::open(&container)
-            .expect("open in-memory")
-            .footer_checksum()
-            .expect("in-memory checksum");
-        let file = QztFileReader::open_read_at(container.as_slice(), container.len() as u64)
-            .expect("open read_at")
-            .footer_checksum()
-            .expect("read_at checksum");
-
-        assert_eq!(in_memory.value, trailer.footer_payload_checksum_blake3);
-        assert_eq!(file, in_memory);
+        let mut payload_len = trailer_of(container).footer_payload_size;
+        loop {
+            let mut cursor = HEADER_LEN as u64 + payload_len;
+            let mut chunks = Vec::new();
+            let mut chunk_table = Vec::new();
+            for entry in &details.chunk_entries {
+                let mut moved = entry.clone();
+                moved.physical_offset = cursor;
+                cursor += entry.compressed_size;
+                chunks.extend(slice(entry.physical_offset, entry.compressed_size));
+                chunk_table.extend_from_slice(&moved.encode());
+            }
+            let metadata_offset = cursor;
+            let chunk_table_offset = metadata_offset + metadata.len() as u64;
+            let moved_root = IndexRoot {
+                blocks: vec![BlockDescriptor::chunk_table(
+                    chunk_table_offset,
+                    chunk_table.len() as u64,
+                    Checksum::blake3(&chunk_table),
+                )],
+                ..index_root.clone()
+            };
+            let root_bytes = moved_root.encode().expect("encode index root");
+            let root_offset = chunk_table_offset + chunk_table.len() as u64;
+            let file_len = root_offset + root_bytes.len() as u64 + FOOTER_TRAILER_LEN as u64;
+            let moved_header = Header {
+                metadata_offset,
+                index_hint_offset: root_offset,
+                ..header.clone()
+            };
+            let header_bytes = moved_header.encode();
+            let moved_footer = FooterPayload {
+                index_root: BlockRef {
+                    offset: root_offset,
+                    size: root_bytes.len() as u64,
+                    checksum: Checksum::blake3(&root_bytes),
+                },
+                metadata: BlockRef {
+                    offset: metadata_offset,
+                    ..footer.metadata.clone()
+                },
+                final_file_size: file_len,
+                // container_checksum covers [0, footer_payload_offset).
+                container_checksum: footer
+                    .container_checksum
+                    .as_ref()
+                    .map(|_| Checksum::blake3(&header_bytes)),
+                ..footer.clone()
+            };
+            let footer_bytes = moved_footer.encode().expect("encode footer payload");
+            if footer_bytes.len() as u64 != payload_len {
+                payload_len = footer_bytes.len() as u64;
+                continue;
+            }
+            let moved_trailer = FooterTrailer {
+                footer_payload_offset: HEADER_LEN as u64,
+                footer_payload_size: payload_len,
+                footer_payload_checksum_blake3: Checksum::blake3(&footer_bytes).value,
+            };
+            let mut out = header_bytes.to_vec();
+            out.extend(footer_bytes);
+            out.extend(chunks);
+            out.extend_from_slice(&metadata);
+            out.extend(chunk_table);
+            out.extend(root_bytes);
+            out.extend_from_slice(&moved_trailer.encode());
+            assert_eq!(out.len() as u64, file_len);
+            return out;
+        }
     }
 
     #[test]
-    fn padded_footer_checksum_matches_sidecar_binding_not_trailer_digest() {
+    fn writer_output_binding_is_unchanged_by_payload_only_range() {
+        let container = pack_bytes(b"footer\nidentity\n", WriterOptions::default()).expect("pack");
+        let binding = assert_binds_payload_only(&container);
+        // qzt writers place the Trailer right after the Footer Payload, so the
+        // pre-#360 range and the payload range hash the same bytes.
+        assert_eq!(binding, pre_360_binding(&container));
+    }
+
+    #[test]
+    fn padded_footer_checksum_binds_payload_only() {
         let container = pack_bytes(b"footer\npadding\n", WriterOptions::default()).expect("pack");
         let padded = pad_before_trailer(&container);
-        let trailer = trailer_of(&padded);
-        let start = usize::try_from(trailer.footer_payload_offset).expect("offset");
-        let trailer_start = padded.len() - FOOTER_TRAILER_LEN;
+        let binding = assert_binds_payload_only(&padded);
+        assert_ne!(binding, pre_360_binding(&padded), "padding is not bound");
+    }
 
-        let reader = QztReader::open(&padded).expect("padded container opens");
-        reader.verify(VerifyLevel::Deep).expect("padded container passes deep verify");
-        let file = QztFileReader::open_read_at(padded.as_slice(), padded.len() as u64)
-            .expect("padded container opens via read_at");
-        let sidecar_bytes =
-            build_search_sidecar(&padded, SidecarIndexKind::Token).expect("build sidecar");
-        let sidecar = QziSidecar::open(&padded, &sidecar_bytes).expect("open sidecar");
-
-        let in_memory = reader.footer_checksum().expect("in-memory checksum");
-        assert_eq!(file.footer_checksum().expect("read_at checksum"), in_memory);
-        assert_eq!(in_memory, sidecar.manifest.source_qzt_footer_checksum);
-        assert_eq!(in_memory, Checksum::blake3(&padded[start..trailer_start]));
-        assert_ne!(in_memory.value, trailer.footer_payload_checksum_blake3);
+    #[test]
+    fn block_order_inverted_footer_checksum_binds_payload_only() {
+        let input = b"inverted\nblock\norder\n".repeat(64);
+        let container = pack_bytes(&input, WriterOptions::default()).expect("pack");
+        let inverted = invert_block_order(&container);
+        assert_eq!(trailer_of(&inverted).footer_payload_offset, HEADER_LEN as u64);
+        assert_eq!(
+            QztReader::open(&inverted).expect("open").export_all().expect("export"),
+            input
+        );
+        let binding = assert_binds_payload_only(&inverted);
+        assert_ne!(binding, pre_360_binding(&inverted), "chunks are not bound");
     }
 }
 

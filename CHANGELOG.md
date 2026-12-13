@@ -2,7 +2,24 @@
 
 ## Unreleased
 
-Future work after the selected pre.7 preview belongs here.
+### Changed since v0.1.0-pre.7
+
+- `QztReader::footer_checksum()`, `QztFileReader::footer_checksum()` and the
+  QZI `source_qzt_footer_checksum` binding now cover exactly the Footer
+  Payload, `[footer_payload_offset, footer_payload_offset +
+  footer_payload_size)` (Core Spec §6.1), instead of everything from the
+  Footer Payload offset up to the Footer Trailer as in v0.1.0-pre.7 (#360).
+  The value is the Footer Trailer digest checked at open, so
+  `footer_checksum()` no longer reads or hashes the source. It cannot fail on
+  I/O and does not depend on later changes to the file.
+
+  Compatibility: qzt writers place the Footer Trailer right after the Footer
+  Payload, so containers they write, and QZI sidecars built for them, keep the
+  same binding value. Only containers from other writers that put padding or
+  other blocks between the Footer Payload and the Trailer get a new
+  `footer_checksum()` value. QZI sidecars built for those files by
+  v0.1.0-pre.7 or earlier are rejected with `ContainerCorrupt` and must be
+  rebuilt.
 
 ### Documentation
 
