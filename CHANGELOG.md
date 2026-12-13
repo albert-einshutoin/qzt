@@ -2,9 +2,63 @@
 
 ## Unreleased
 
+Future work after the selected pre.7 preview belongs here.
+
+## 0.1.0-pre.7 - 2026-12-13
+
+Unpublished candidate technical preview. Publication is gated on exact-source
+candidate evidence; actual Release URLs are verified separately after any
+publication. This is a GitHub binary prerelease candidate, not a crates.io
+publication. See the [candidate notes](docs/releases/v0.1.0-pre.7-candidate.md)
+for migration examples.
+
+### Breaking
+
+These six changes come from #344 / PR #345. QZT v0.1 and QZI v1/v2 bytes are
+unchanged. Items 1-4 are compile-time API changes; items 5-6 change which
+inputs are accepted.
+
+1. `build_search_sidecar_from_file_with_line_limit(reader, kind, max_line_bytes)`
+   is removed. Use `build_search_sidecar_from_file_with_options(reader, kind,
+   SidecarBuildOptions { max_line_bytes, ..Default::default() })`.
+2. `RawTokenIndex::from_parts` takes a sixth argument, `limits:
+   IndexBuildLimits`.
+3. `TokenIndexBuildOptions` and `NgramIndexBuildOptions` gain a public
+   `limits: IndexBuildLimits` field.
+4. `ReleaseBenchmarkOptions` gains a public `index_build_limits:
+   IndexBuildLimits` field, used for both of its sidecar builds.
+
+   For items 3-4, struct literals that name every field and patterns that list
+   every field without `..` no longer compile (E0063 / E0027). Add the field
+   (for example `limits: IndexBuildLimits::default()`) or use `..`.
+5. Index construction enforces `IndexBuildLimits` by default (1,000,000
+   granules, 262,144 distinct keys, 8,000,000 key/granule pairs, 16 MiB
+   distinct key bytes, 128 MiB encoded bytes). Token and n-gram builds, QZI
+   builds, `run_release_benchmark`, transient `qzt search` and
+   `qzt sidecar-rebuild` return `ResourceLimitExceeded` (CLI exit 1) when any
+   limit is exceeded, including for inputs that pre.6 accepted. Per index,
+   `max_granules` is a direct comparison of the granule id or count;
+   `max_distinct_keys` is a running total in source builds and a direct count
+   comparison in `from_parts`; `max_posting_ids` is a running total;
+   `max_key_bytes` is a direct comparison per key in source builds plus a
+   running total of distinct key bytes; `max_encoded_bytes` is two separate
+   running totals (posting-list bytes in `from_parts`, estimated QZI section
+   bytes in QZI construction). With every limit set to `u64::MAX` (CLI:
+   `18446744073709551615`), no direct comparison can fail and a running total
+   fails only if it, or a size added to it, overflows `u64`.
+6. `RawNgramIndex::from_parts` now rejects `n = 0` with
+   `ResourceLimitExceeded`; pre.6 accepted it. Because in-memory
+   `QziSidecar::open` / `open_with_limits` rebuild the index through
+   `from_parts`, they now also reject a QZI that declares n-gram width 0. The
+   file-backed `QziFileSidecar` and the source n-gram builders already
+   rejected width 0 in pre.6. Raising limits does not restore this: pass a
+   positive width, and regenerate any width-0 QZI from its source data.
+
+### Changes
+
 - Make the OneComp-comparable inputs (CPython-compatible MT19937
   `random.Random`, corpus loading and needle sampler, SHA-256 and corpus
-  SHA-256) reusable (#357). They move to
+  SHA-256) reusable (#357, PR #362). They move to
   `examples/onecomp-comparable/conditions/`, the only copy, which the example,
   `tests/phase65_onecomp_conditions.rs` and the new unpublished,
   dependency-free `qzt-onecomp-conditions` package in
@@ -16,14 +70,14 @@
   unchanged.
 - Add `read_ranges_verified(&[VerifiedRange])` to `QztReader` and
   `QztFileReader`, and the public `VerifiedRange { offset, length, checksum }`
-  (#356). It returns one buffer per range in input order, each equal to what
+  (#356, PR #361). It returns one buffer per range in input order, each equal to what
   `read_range_verified` returns for that range. Ranges may be unsorted,
   overlapping, repeated or empty. Each chunk is decoded at most once per call.
   It fails closed: any bounds, algorithm, decode or checksum error returns that
   error and no bytes. Per-chunk limits apply as for `read_range`; there is no
   limit on the total bytes returned. Additive only: QZT v0.1 bytes, existing
   APIs and CLI JSON are unchanged.
-- Make `footer_checksum()` public on `QztReader` and `QztFileReader` (#355).
+- Make `footer_checksum()` public on `QztReader` and `QztFileReader` (#355, PR #359).
   It returns the BLAKE3 of the bytes from the Footer Payload offset up to the
   start of the 64-byte Footer Trailer, the same value a QZI sidecar stores in
   `source_qzt_footer_checksum`, so callers can bind derived data to a container
@@ -33,24 +87,73 @@
   whole-container hash. Additive only: QZT v0.1 bytes, existing APIs and CLI
   JSON are unchanged.
 - Add `documents()` and `document(doc_id)` to `QztReader` and `QztFileReader`
-  (#354). They return the stored Document Index entries (`DocumentEntry`) that
+  (#354, PR #358). They return the stored Document Index entries (`DocumentEntry`) that
   were validated at open, or `None` when the container has no Document Index or
   the id is absent. No content chunk is decoded. Additive only: QZT v0.1 bytes,
   existing APIs and CLI JSON are unchanged.
 - Add shared `IndexBuildLimits` to token/ngram source builders, materialized
   index encoding and QZI construction: 1,000,000 granules, 262,144 distinct
   keys, 8,000,000 key/granule pairs, 16 MiB distinct key bytes and 128 MiB
-  encoded bytes by default. These are named logical-structure/phase limits,
+  encoded bytes by default (#344, PR #345). These are named logical-structure/phase limits,
   not a process RSS ceiling. Prior accepted inputs may now need explicit limits.
-- Add five `--max-build-*` options to transient `search` and `sidecar-rebuild`.
-  Invalid arguments exit 2 before I/O; overruns exit 1 without partial indexes
+- Add five `--max-build-*` options to transient `search` and `sidecar-rebuild`
+  (#344, PR #345). Invalid arguments exit 2 before I/O; overruns exit 1 without partial indexes
   or replacement of an existing QZI. Build options with `--sidecar` are rejected.
 - Replace the preview `build_search_sidecar_from_file_with_line_limit` API with
-  `build_search_sidecar_from_file_with_options` / `SidecarBuildOptions`.
+  `build_search_sidecar_from_file_with_options` / `SidecarBuildOptions` (#344, PR #345).
   Both raw build-option structs gain `limits`; token `from_parts` now takes an
   explicit `IndexBuildLimits`. Reader/query limits and QZT/QZI formats remain
   unchanged. Scalar n-grams are emitted incrementally before admission rather
   than building a temporary full-line key vector.
+- Record the W3 verification of the published pre.6 and keep its evidence in
+  Git (PR #341): `verify-published-release.yml` checks the actual Release URLs
+  on all four native targets, and the candidate and published JSON records are
+  stored under `docs/releases/raw/pre6/`. README, CLI reference and guides
+  point to the published pre.6. No library, CLI or format change.
+- Add an External Validation kit for the published pre.6 (PR #343):
+  `docs/guides/external-validation.md` and its report template. Documentation
+  only; the kit does not itself record a validation result.
+- Add the `examples/decision-evidence` example (#346, PR #347). On a fictional
+  7-document record it recovers decision details that a short summary drops
+  by verifying specified original bytes; 6 of its 8 questions are answered
+  that way and 2 stay unknown. Example only.
+- Add the `examples/public-history-evidence` example (PR #349). It goes from a
+  search over a fixed snapshot of public development history (Issue #344,
+  PR #345 and one commit) to the verified original text. Example only.
+- Add the `examples/agent-decision-evaluation` record (PR #350): one closed-PR
+  decision evaluated with 9 answering and 3 scoring agents in fresh contexts.
+  Evaluation record only; it is not a human-user or third-party validation.
+- Add the `examples/gib-scale-evaluation` record (PR #351): preparation,
+  search, grounded answers and source restore on 1,181,143,804 bytes of raw
+  text (23,743 articles). Evaluation record only; no product change.
+- Move macOS release jobs to supported runner images (PR #364): the
+  `macos-14` image is retired, so the aarch64-apple-darwin jobs of the
+  candidate and published-verification workflows and the candidate
+  compatibility job run on `macos-15`, and `dist-workspace.toml` pins
+  aarch64-apple-darwin builds to `macos-15`. The release and candidate
+  workflows and the Linux cargo-dist installer create `~/.cargo/bin` before
+  installing cargo-dist. CI and release tooling only; no library, CLI JSON or
+  container byte change.
+- Update the zstd crates compiled into the qzt binaries to the minimum
+  versions that clear the OSV advisories reported against them (PR #352): zstd
+  0.13.3 → 0.13.4, zstd-safe 7.2.4 → 7.4.0 and zstd-sys 2.0.16 → 2.1.2, which
+  still bundles libzstd 1.5.7. These releases are licensed BSD-3-Clause; the
+  versions they replace were MIT (zstd), MIT OR Apache-2.0 (zstd-safe) and
+  MIT/Apache-2.0 (zstd-sys). Distributed binaries therefore now contain
+  BSD-3-Clause code, and `deny.toml` allows that licence. The dev-only
+  serde_json (1.0.150 → 1.0.157) and rustix (1.1.4 → 1.1.6, through tempfile)
+  also move to fixed versions; they are not in the binaries. `Cargo.toml` is
+  unchanged.
+- Add the `onecomp-comparable` Cargo example (PR #353). It mirrors the options
+  of OneCompression's `benchmark/compaction` (`formal-v1`) and records storage
+  ratio, exact restore, range restore, QZI needle recall and pack/index
+  latency. For a given seed it samples the same needles as the reference only
+  when both read the corpus files in the same order: files are sorted by the
+  bytes of each path component, which matches Python's `sorted()` for UTF-8
+  names on Unix but not CPython on Windows (case-insensitive) or non-UTF-8
+  names. It shows OneComp's published LogHub figures only when the corpus
+  SHA-256, observation ids, seed and `--context-chars` match that run. No
+  library, CLI or dependency change.
 
 These changes are local source work after published pre.6; the public pre.6
 binary does not have the new construction options. See
