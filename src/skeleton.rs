@@ -176,8 +176,8 @@ pub fn open_skeleton_details_with_limits(
         return Err(QztError::FooterChecksumMismatch);
     }
 
-    validate_deterministic_with_limits(footer_payload_bytes, cbor_limits(limits))?;
-    let footer_payload = FooterPayload::decode(footer_payload_bytes)?;
+    let footer_payload =
+        FooterPayload::decode_with_limits(footer_payload_bytes, cbor_limits(limits))?;
     if footer_payload.final_file_size != final_file_size {
         return Err(QztError::FinalFileSizeMismatch);
     }
@@ -316,8 +316,8 @@ pub fn open_skeleton_details_read_at<R: ReadAt>(
         return Err(QztError::FooterChecksumMismatch);
     }
 
-    validate_deterministic_with_limits(&footer_payload_bytes, cbor_limits(limits))?;
-    let footer_payload = FooterPayload::decode(&footer_payload_bytes)?;
+    let footer_payload =
+        FooterPayload::decode_with_limits(&footer_payload_bytes, cbor_limits(limits))?;
     if footer_payload.final_file_size != final_file_size {
         return Err(QztError::FinalFileSizeMismatch);
     }
