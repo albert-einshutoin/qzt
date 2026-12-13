@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Make `footer_checksum()` public on `QztReader` and `QztFileReader` (#355).
+  It returns the BLAKE3 of the bytes from the Footer Payload offset up to the
+  start of the 64-byte Footer Trailer, the same value a QZI sidecar stores in
+  `source_qzt_footer_checksum`, so callers can bind derived data to a container
+  without hashing the whole file. It equals the Trailer's Footer Payload digest
+  only when the payload ends right before the Trailer, as qzt's writers always
+  produce; readers also accept files with a gap there (#360). It is not a
+  whole-container hash. Additive only: QZT v0.1 bytes, existing APIs and CLI
+  JSON are unchanged.
 - Add `documents()` and `document(doc_id)` to `QztReader` and `QztFileReader`
   (#354). They return the stored Document Index entries (`DocumentEntry`) that
   were validated at open, or `None` when the container has no Document Index or
