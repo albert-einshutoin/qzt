@@ -377,10 +377,12 @@ impl QztReader {
     /// For an untrusted container, [`Self::verify`] with [`VerifyLevel::Deep`]
     /// checks each entry's `doc_id_hash`, document `checksum`, logical range
     /// bounds and chunk range, but only bounds-checks line coordinates.
-    /// [`Self::read_range_verified`] checks only the offset and length it is
-    /// given against the checksum the caller passes; it says nothing about the
-    /// entry's other fields, and passing the entry's own `checksum` proves only
-    /// that the stored range and checksum agree.
+    /// [`Self::read_range_verified`] checks the bytes restored from the
+    /// requested range against the caller's expected checksum. It does not
+    /// verify the range's original position or any other entry metadata. If
+    /// you pass the entry's `logical_offset`, `byte_length` and `checksum`,
+    /// success shows only that the bytes at that range match the stored
+    /// checksum.
     #[must_use]
     pub fn documents(&self) -> Option<&[DocumentEntry]> {
         document_entries(&self.details)
@@ -734,10 +736,12 @@ impl<R: ReadAt> QztFileReader<R> {
     /// For an untrusted container, [`Self::verify`] with [`VerifyLevel::Deep`]
     /// checks each entry's `doc_id_hash`, document `checksum`, logical range
     /// bounds and chunk range, but only bounds-checks line coordinates.
-    /// [`Self::read_range_verified`] checks only the offset and length it is
-    /// given against the checksum the caller passes; it says nothing about the
-    /// entry's other fields, and passing the entry's own `checksum` proves only
-    /// that the stored range and checksum agree.
+    /// [`Self::read_range_verified`] checks the bytes restored from the
+    /// requested range against the caller's expected checksum. It does not
+    /// verify the range's original position or any other entry metadata. If
+    /// you pass the entry's `logical_offset`, `byte_length` and `checksum`,
+    /// success shows only that the bytes at that range match the stored
+    /// checksum.
     #[must_use]
     pub fn documents(&self) -> Option<&[DocumentEntry]> {
         document_entries(&self.details)
