@@ -52,7 +52,7 @@ pub use io::ReadAt;
 pub use limits::ResourceLimits;
 pub use reader::{
     IndexVerificationStatus, PrefixChecksumStatus, QztFileReader, QztInfo, QztReader,
-    RangeReadMetrics, RangeReadReport, VerifyLevel, VerifyReport,
+    RangeReadMetrics, RangeReadReport, VerifiedRange, VerifyLevel, VerifyReport,
 };
 pub use schema::{Checksum, DocumentEntry, DocumentIndex};
 pub use search::{

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `read_ranges_verified(&[VerifiedRange])` to `QztReader` and
+  `QztFileReader`, and the public `VerifiedRange { offset, length, checksum }`
+  (#356). It returns one buffer per range in input order, each equal to what
+  `read_range_verified` returns for that range. Ranges may be unsorted,
+  overlapping, repeated or empty. Each chunk is decoded at most once per call.
+  It fails closed: any bounds, algorithm, decode or checksum error returns that
+  error and no bytes. Per-chunk limits apply as for `read_range`; there is no
+  limit on the total bytes returned. Additive only: QZT v0.1 bytes, existing
+  APIs and CLI JSON are unchanged.
 - Make `footer_checksum()` public on `QztReader` and `QztFileReader` (#355).
   It returns the BLAKE3 of the bytes from the Footer Payload offset up to the
   start of the 64-byte Footer Trailer, the same value a QZI sidecar stores in
