@@ -4,10 +4,15 @@
 //! default-features consumer sees.
 
 use std::fs;
+use std::io;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use qzt::{Checksum, DocumentEntry, DocumentSpan, QztFileReader, QztReader, WriterBuilder};
+use qzt::{
+    Checksum, DocumentEntry, DocumentSpan, QztError, QztFileReader, QztReader, ReadAt, VerifyLevel,
+    WriterBuilder,
+};
 
 const MULTI_DOC_INPUT: &[u8] = b"first doc\nsecond\r\nthird has two\nlines\n";
 
@@ -147,4 +152,119 @@ fn accessors_return_none_without_index_or_for_unknown_ids() {
     assert_eq!(memory.document("missing.txt"), None);
     assert_eq!(memory.document(""), None);
     assert_eq!(memory.document("A/FIRST.TXT"), None, "lookup is exact");
+    let positioned =
+        QztFileReader::open_read_at(&indexed[..], indexed.len() as u64).expect("file reader");
+    assert_eq!(positioned.document("missing.txt"), None);
+    assert_eq!(positioned.document(""), None);
+
+    let empty_index = WriterBuilder::new()
+        .document_spans(Vec::new())
+        .pack(b"no documents\n")
+        .expect("pack empty Document Index");
+    let memory = QztReader::open(&empty_index).expect("memory reader");
+    let positioned = QztFileReader::open_read_at(&empty_index[..], empty_index.len() as u64)
+        .expect("file reader");
+    assert_eq!(memory.documents(), Some(&[][..]), "present but empty");
+    assert_eq!(positioned.documents(), Some(&[][..]), "present but empty");
+    assert_eq!(memory.document("anything"), None);
+    assert_eq!(positioned.document("anything"), None);
+}
+
+/// The accessors promise stored order, not `logical_offset` order: entries
+/// keep the caller-supplied order even when unsorted and overlapping, and the
+/// container still passes deep verification.
+#[test]
+fn documents_keep_stored_order_not_logical_order() {
+    let bytes = WriterBuilder::new()
+        .document_spans(vec![
+            DocumentSpan::new("doc-two", 9, 9),
+            DocumentSpan::new("doc-one", 0, 9),
+            DocumentSpan::new("doc-mid", 4, 8),
+        ])
+        .pack(b"abcdefgh\nijklmnop\n")
+        .expect("pack unsorted spans");
+    let memory = QztReader::open(&bytes).expect("memory reader");
+    let positioned =
+        QztFileReader::open_read_at(&bytes[..], bytes.len() as u64).expect("file reader");
+    memory.verify(VerifyLevel::Deep).expect("deep verify");
+    positioned.verify(VerifyLevel::Deep).expect("deep verify");
+
+    for documents in [memory.documents(), positioned.documents()] {
+        let stored: Vec<(&str, u64, u64)> = documents
+            .expect("index")
+            .iter()
+            .map(|d| (d.doc_id.as_str(), d.logical_offset, d.byte_length))
+            .collect();
+        assert_eq!(
+            stored,
+            [("doc-two", 9, 9), ("doc-one", 0, 9), ("doc-mid", 4, 8)]
+        );
+    }
+}
+
+/// Records the offset of every positioned read so a test can prove an
+/// accessor reads nothing after open.
+struct RecordingSource {
+    bytes: Vec<u8>,
+    offsets: Arc<Mutex<Vec<u64>>>,
+}
+
+impl ReadAt for RecordingSource {
+    fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        self.offsets.lock().expect("lock").push(offset);
+        let start = usize::try_from(offset).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let source = start
+            .checked_add(buf.len())
+            .and_then(|end| self.bytes.get(start..end))
+            .ok_or(io::ErrorKind::UnexpectedEof)?;
+        buf.copy_from_slice(source);
+        Ok(())
+    }
+}
+
+#[test]
+fn accessors_read_and_decode_no_content_chunk() {
+    let bytes = pack_multi_document();
+    let offsets = Arc::new(Mutex::new(Vec::new()));
+    let source = RecordingSource {
+        bytes: bytes.clone(),
+        offsets: Arc::clone(&offsets),
+    };
+    let positioned = QztFileReader::open_read_at(source, bytes.len() as u64).expect("file reader");
+    let reads_at_open = offsets.lock().expect("lock").len();
+    let ids: Vec<String> = positioned
+        .documents()
+        .expect("index")
+        .iter()
+        .map(|d| d.doc_id.clone())
+        .collect();
+    for id in &ids {
+        assert!(positioned.document(id).is_some(), "{id}");
+    }
+    assert_eq!(positioned.document("missing.txt"), None);
+    assert_eq!(
+        offsets.lock().expect("lock").len(),
+        reads_at_open,
+        "documents()/document() must not read after open"
+    );
+
+    // The first read after open that `read_document` issues is the chunk
+    // payload. Corrupting it must leave the in-memory accessors working,
+    // because they never decode chunks, while reading the document fails.
+    positioned
+        .read_document("a/first.txt")
+        .expect("read document");
+    let chunk_offset = offsets.lock().expect("lock")[reads_at_open];
+    let mut corrupted = bytes;
+    corrupted[usize::try_from(chunk_offset).expect("offset fits")] ^= 0xff;
+    let memory = QztReader::open(&corrupted).expect("open does not decode chunks");
+    assert_eq!(
+        memory.documents().map(<[DocumentEntry]>::len),
+        Some(ids.len())
+    );
+    assert!(memory.document("a/first.txt").is_some());
+    assert!(matches!(
+        memory.read_document("a/first.txt"),
+        Err(QztError::CompressedChunkChecksumMismatch)
+    ));
 }

@@ -706,7 +706,8 @@ pub struct DictionaryEntry {
 pub struct DocumentIndex {
     /// Container identifier to which every document range belongs.
     pub container_id: [u8; 16],
-    /// Document ranges in logical source order with unique identifiers.
+    /// Document ranges in stored (caller-supplied) order with unique identifiers.
+    /// Entries are not sorted by `logical_offset`, and ranges may overlap.
     pub documents: Vec<DocumentEntry>,
 }
 
