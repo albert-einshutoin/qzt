@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `documents()` and `document(doc_id)` to `QztReader` and `QztFileReader`
+  (#354). They return the stored Document Index entries (`DocumentEntry`) that
+  were validated at open, or `None` when the container has no Document Index or
+  the id is absent. No content chunk is decoded. Additive only: QZT v0.1 bytes,
+  existing APIs and CLI JSON are unchanged.
 - Add shared `IndexBuildLimits` to token/ngram source builders, materialized
   index encoding and QZI construction: 1,000,000 granules, 262,144 distinct
   keys, 8,000,000 key/granule pairs, 16 MiB distinct key bytes and 128 MiB
