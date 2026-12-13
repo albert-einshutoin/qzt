@@ -101,8 +101,8 @@ fn readmes_link_to_the_language_matching_reference() {
     let japanese_readme = include_str!("../README.ja.md");
     assert!(english_readme.contains("(docs/CLI.md)"));
     assert!(japanese_readme.contains("(docs/CLI.ja.md)"));
-    assert!(english_readme.contains("0c8110e6b6e08513b4def3f636b5b79d068e275f"));
-    assert!(japanese_readme.contains("0c8110e6b6e08513b4def3f636b5b79d068e275f"));
+    assert!(english_readme.contains("6cd31d2926f8b84f8ff34746272643c95f402733"));
+    assert!(japanese_readme.contains("6cd31d2926f8b84f8ff34746272643c95f402733"));
 }
 
 #[test]

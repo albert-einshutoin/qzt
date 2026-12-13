@@ -1,10 +1,10 @@
-# qzt CLI Reference (published pre.6; QZT format v0.1)
+# qzt CLI Reference (published pre.7; QZT format v0.1)
 
-This page describes the published `v0.1.0-pre.6` CLI, including context,
-and its automation contract. The explicitly marked Unreleased `--max-build-*`
-source additions below are absent from public pre.6 binaries.
-Product source is `0c8110e6b6e08513b4def3f636b5b79d068e275f`;
-[actual Release verification](releases/v0.1.0-pre.6-published.md) passed on four native targets.
+This page describes the published `v0.1.0-pre.7` CLI, including context,
+and its automation contract. The `--max-build-*` options marked pre.7 below
+first shipped in pre.7; earlier public binaries do not have them.
+Product source is `6cd31d2926f8b84f8ff34746272643c95f402733`;
+[actual Release verification](releases/v0.1.0-pre.7-published.md) passed on four native targets.
 Use the [fixed-version installation steps](../README.md#install).
 `v0.1` identifies the container format, not the CLI distribution. Examples
 here use the fixture in [Reproducing the examples](#reproducing-the-examples).
@@ -268,11 +268,11 @@ Search verified original UTF-8 bytes.
 | `--max-physical-decoded-bytes <N|NKiB|NMiB|NGiB>` | Full chunk decompression bytes; default 256 MiB. |
 | `--max-physical-decoded-chunks <N>` | Chunk decompression calls; default 10,000. |
 | `--max-line-bytes <N|NKiB|NMiB|NGiB>` | Source line bytes for index build without `--sidecar`; default 16 MiB. |
-| `--max-build-granules <N>` | Unreleased: retained line records; default 1,000,000. |
-| `--max-build-keys <N>` | Unreleased: distinct dictionary keys; default 262,144. |
-| `--max-build-postings <N>` | Unreleased: distinct key/line pairs; default 8,000,000. |
-| `--max-build-key-bytes <N|NKiB|NMiB|NGiB>` | Unreleased: retained distinct key bytes; default 16 MiB. |
-| `--max-build-encoded-bytes <N|NKiB|NMiB|NGiB>` | Unreleased: transient posting+skip bytes or QZI data sections; each phase independently, default 128 MiB. |
+| `--max-build-granules <N>` | pre.7: retained line records; default 1,000,000. |
+| `--max-build-keys <N>` | pre.7: distinct dictionary keys; default 262,144. |
+| `--max-build-postings <N>` | pre.7: distinct key/line pairs; default 8,000,000. |
+| `--max-build-key-bytes <N|NKiB|NMiB|NGiB>` | pre.7: retained distinct key bytes; default 16 MiB. |
+| `--max-build-encoded-bytes <N|NKiB|NMiB|NGiB>` | pre.7: transient posting+skip bytes or QZI data sections; each phase independently, default 128 MiB. |
 | `--max-results <N>` | Result cap; default 10,000. |
 | `--format text\|json` | Default text. |
 
@@ -398,8 +398,8 @@ coverage; successful inspection does not prove that every match has a posting.
 
 ### `qzt sidecar-rebuild <FILE> -o <OUTPUT.qzi> [OPTIONS]`
 
-Unreleased source builds support the five `--max-build-*` options listed above
-for both token and n-gram indexes. Public pre.6 binaries do not support them.
+Published pre.7 binaries support the five `--max-build-*` options listed above
+for both token and n-gram indexes. Earlier public binaries do not support them.
 Limits are inclusive; zero permits no units. Invalid values exit 2 before I/O,
 while overruns/overflow exit 1 without a partial index or a new completed QZI.
 Input QZT and existing output remain protected by atomic output handling.

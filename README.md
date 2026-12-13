@@ -14,8 +14,8 @@
 
 ## Install
 
-The published CLI is [v0.1.0-pre.6](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.6),
-including context. The [four-native-target verification record](docs/releases/v0.1.0-pre.6-published.md)
+The published CLI is [v0.1.0-pre.7](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.7),
+including context. The [four-native-target verification record](docs/releases/v0.1.0-pre.7-published.md)
 binds the actual Release artifacts to their fixed source and hashes.
 QZT v0.1 remains a technical preview. Download the archive and matching
 `.sha256` asset for your OS/architecture, verify the checksum, then extract.
@@ -24,7 +24,7 @@ For Apple silicon (use `x86_64-apple-darwin` or
 
 ```sh
 set -eu
-release=v0.1.0-pre.6
+release=v0.1.0-pre.7
 target=aarch64-apple-darwin
 archive="qzt-${target}.tar.xz"
 base="https://github.com/albert-einshutoin/qzt/releases/download/${release}"
@@ -39,10 +39,10 @@ fi
 test "${expected}" = "${actual}"
 tar -xJf "${archive}"
 QZT_BIN="$(pwd)/qzt-${target}/qzt"
-test "$("$QZT_BIN" --version)" = 'qzt 0.1.0-pre.6'
+test "$("$QZT_BIN" --version)" = 'qzt 0.1.0-pre.7'
 ```
 
-The selected binary must report `qzt 0.1.0-pre.6`. Verify the sidecar's
+The selected binary must report `qzt 0.1.0-pre.7`. Verify the sidecar's
 authenticity through the Release and repository channel you trust. Set
 `QZT_BIN` to the extracted binary's absolute path for the tour below.
 
@@ -57,7 +57,7 @@ the extracted `qzt.exe`:
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$release = "v0.1.0-pre.6"
+$release = "v0.1.0-pre.7"
 $installDir = Join-Path ([IO.Path]::GetTempPath()) ("qzt-install-" + [Guid]::NewGuid())
 New-Item -ItemType Directory $installDir | Out-Null
 Set-Location $installDir
@@ -74,11 +74,11 @@ if ($expected -ne $actual) { throw "SHA-256 checksum mismatch" }
 Expand-Archive $archive -DestinationPath extracted
 $QztBin = (Resolve-Path "extracted/qzt.exe").Path
 $version = & $QztBin --version
-if ($LASTEXITCODE -ne 0 -or $version -ne 'qzt 0.1.0-pre.6') { throw "Wrong binary version" }
+if ($LASTEXITCODE -ne 0 -or $version -ne 'qzt 0.1.0-pre.7') { throw "Wrong binary version" }
 ```
 
-The selected [shell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.6/qzt-installer.sh)
-and [PowerShell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.6/qzt-installer.ps1)
+The selected [shell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.7/qzt-installer.sh)
+and [PowerShell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.7/qzt-installer.ps1)
 are alternatives. On macOS, the shell installer skips its own SHA-256 check if
 `sha256sum` is unavailable; use the archive and separately downloaded sidecar
 steps above, or provide `sha256sum` before running the installer. To build
@@ -86,7 +86,7 @@ steps above, or provide `sha256sum` before running the installer. To build
 Rust 1.87+:
 
 ```sh
-cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.6 --locked qzt
+cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.7 --locked qzt
 ```
 
 `cargo install qzt --version 0.1.0 --locked` is only an option after stable
@@ -97,12 +97,12 @@ cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.6 
 ## 60-second Tour
 
 For platform prerequisites and the PowerShell tour, see the
-[public workflow guide](docs/guides/public-workflow.md). The published pre.6 CLI
+[public workflow guide](docs/guides/public-workflow.md). The published pre.7 CLI
 includes context and passed the C4 public workflow on all four native targets.
 The literal README PowerShell installation and guide commands also passed
-natively on Windows; the published record keeps this additional check separately.
+natively on Windows in the same actual Release URL verification run.
 
-Use the verified pre.6 binary from above (`QZT_BIN` must be its absolute
+Use the verified pre.7 binary from above (`QZT_BIN` must be its absolute
 path). Run this in a POSIX shell with `mktemp` and `cmp`. It creates a
 disposable directory:
 
@@ -137,12 +137,12 @@ for POSIX or native PowerShell. The [C4 smoke profile](docs/guides/public-workfl
 checks selected binary hashes, context bytes, golden vectors and result contracts.
 The [pre.5 smoke](docs/guides/examples/smoke-pre5-release-tour.sh) and
 [pre.5 published verification](https://github.com/albert-einshutoin/qzt/issues/323)
-remain historical evidence, not pre.6 results.
+remain historical evidence, not pre.7 results.
 
 ## CLI version and format
 
 The [CLI reference](docs/CLI.md) and operational guides below describe the
-published `v0.1.0-pre.6` binary. The QZT container format remains `qzt-0.1`,
+published `v0.1.0-pre.7` binary. The QZT container format remains `qzt-0.1`,
 independent of the CLI distribution version. Search hits are checked against
 original bytes, but a sidecar's completeness claim does not establish exhaustive
 coverage; named caps return verified partial results and hard limits are errors.
@@ -339,8 +339,8 @@ No output from `diff` means the restored bytes match the source.
 ## CLI Reference
 
 This command map and [the CLI reference](docs/CLI.md) describe the
-published pre.6 binary and its automation contract. The [release gate](docs/releases/v0.1.0-pre.6-candidate.md)
-records candidate and published evidence; see the [published results](docs/releases/v0.1.0-pre.6-published.md). QZT format `v0.1` is not a CLI version.
+published pre.7 binary and its automation contract. The [release gate](docs/releases/v0.1.0-pre.7-candidate.md)
+records candidate and published evidence; see the [published results](docs/releases/v0.1.0-pre.7-published.md). QZT format `v0.1` is not a CLI version.
 
 ```sh
 qzt pack input.txt -o output.qzt
@@ -536,8 +536,8 @@ The [value roadmap #47](https://github.com/albert-einshutoin/qzt/issues/47),
 all its child issues #33–#46, the ten preview-hardening issues in #31, and the
 [#307 FFI audit](https://github.com/albert-einshutoin/qzt/issues/307) are
 complete. Core remains a release candidate; QZI search and the product remain
-a technical preview. The published [v0.1.0-pre.6](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.6)
-binary comes from fixed tag commit `0c8110e6b6e08513b4def3f636b5b79d068e275f`; later documentation
+a technical preview. The published [v0.1.0-pre.7](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.7)
+binary comes from fixed tag commit `6cd31d2926f8b84f8ff34746272643c95f402733`; later documentation
 and verification commits do not change that binary. [#31](https://github.com/albert-einshutoin/qzt/issues/31)
 owns current priorities and deferred work; child issues and PRs hold evidence.
 The English/Japanese [status](https://github.com/albert-einshutoin/qzt/blob/main/tasks/status.md)
