@@ -508,7 +508,9 @@ impl QztReader {
     /// outside the Footer Payload.
     ///
     /// The digest is the one computed and checked against the Trailer when the
-    /// reader was opened; this call does no I/O and no hashing.
+    /// reader was opened; this call does no I/O and no hashing. The Footer
+    /// Payload size is capped at open by
+    /// [`ResourceLimits::max_index_block_size`](crate::ResourceLimits).
     ///
     /// # Errors
     ///
@@ -851,7 +853,9 @@ impl<R: ReadAt> QztFileReader<R> {
     /// outside the Footer Payload.
     ///
     /// The digest is the one computed and checked against the Trailer when the
-    /// reader was opened; this call does no I/O and no hashing.
+    /// reader was opened; this call does no I/O and no hashing. The Footer
+    /// Payload size is capped at open by
+    /// [`ResourceLimits::max_index_block_size`](crate::ResourceLimits).
     ///
     /// # Errors
     ///
@@ -1813,6 +1817,7 @@ mod footer_checksum_tests {
     use crate::schema::{BlockDescriptor, BlockRef, FooterPayload, IndexRoot};
     use crate::sidecar::{QziFileSidecar, QziSidecar, SidecarIndexKind, build_search_sidecar};
     use crate::writer::{WriterOptions, pack_bytes};
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     const PADDING_LEN: usize = 1;
 
@@ -2005,6 +2010,57 @@ mod footer_checksum_tests {
         );
         let binding = assert_binds_payload_only(&inverted);
         assert_ne!(binding, pre_360_binding(&inverted), "chunks are not bound");
+    }
+
+    /// A 2 GiB source of zeros except for a real Header and a Trailer that
+    /// declares a 1 GiB Footer Payload; it counts the bytes read.
+    struct HugeFooterSource {
+        header: Vec<u8>,
+        trailer: [u8; FOOTER_TRAILER_LEN],
+        len: u64,
+        bytes_read: AtomicU64,
+    }
+
+    impl ReadAt for &HugeFooterSource {
+        fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+            self.bytes_read.fetch_add(buf.len() as u64, Ordering::Relaxed);
+            let trailer_start = self.len - FOOTER_TRAILER_LEN as u64;
+            for (index, byte) in buf.iter_mut().enumerate() {
+                let at = offset + index as u64;
+                *byte = if at < HEADER_LEN as u64 {
+                    self.header[usize::try_from(at).expect("header index")]
+                } else if at >= trailer_start {
+                    self.trailer[usize::try_from(at - trailer_start).expect("trailer index")]
+                } else {
+                    0
+                };
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn huge_declared_footer_payload_size_is_rejected_before_reading_it() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let container = pack_bytes(b"footer\nhuge\n", WriterOptions::default()).expect("pack");
+        let trailer = FooterTrailer {
+            footer_payload_offset: GIB / 2,
+            footer_payload_size: GIB,
+            footer_payload_checksum_blake3: [0; 32],
+        };
+        let source = HugeFooterSource {
+            header: container[..HEADER_LEN].to_vec(),
+            trailer: trailer.encode(),
+            len: 2 * GIB,
+            bytes_read: AtomicU64::new(0),
+        };
+        let result = QztFileReader::open_read_at(&source, source.len);
+        assert_eq!(result.err(), Some(QztError::ResourceLimitExceeded));
+        assert_eq!(
+            source.bytes_read.load(Ordering::Relaxed),
+            (HEADER_LEN + FOOTER_TRAILER_LEN) as u64,
+            "only the Header and Trailer are read"
+        );
     }
 }
 

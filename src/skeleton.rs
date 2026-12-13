@@ -164,6 +164,9 @@ pub fn open_skeleton_details_with_limits(
     let header = Header::decode(&bytes[..HEADER_LEN])?;
     let trailer = FooterTrailer::decode(&bytes[bytes.len() - FOOTER_TRAILER_LEN..])?;
 
+    // The Footer Payload is the first variable-size block a reader trusts the
+    // trailer to size, so cap it before slicing, hashing or CBOR-decoding it.
+    enforce_index_block_size(trailer.footer_payload_size, limits)?;
     let footer_payload_bytes = slice_physical(
         bytes,
         PhysicalRange::new(trailer.footer_payload_offset, trailer.footer_payload_size),
@@ -301,6 +304,8 @@ pub fn open_skeleton_details_read_at<R: ReadAt>(
     read_exact_at_qzt(reader, trailer_offset, &mut trailer_bytes)?;
     let trailer = FooterTrailer::decode(&trailer_bytes)?;
 
+    // Cap the trailer-declared size before allocating the read buffer.
+    enforce_index_block_size(trailer.footer_payload_size, limits)?;
     let footer_payload_bytes = read_physical_at(
         reader,
         final_file_size,

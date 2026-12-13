@@ -18,6 +18,9 @@ search: per-query limits on input keys, posting work, candidate verification,
         physical decompression, and returned hits; see the table below.
 ```
 
+The Footer Payload size declared by the Footer Trailer is checked against
+`ResourceLimits::max_index_block_size` before the payload is read or allocated.
+
 CBOR allocation and item budgets are sourced from `ResourceLimits`, including
 `max_cbor_allocation` and `max_cbor_items`, before decoded values drive heap
 allocation. Chunk Table entries are also rejected at open when compressed or
