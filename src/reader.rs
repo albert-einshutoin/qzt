@@ -366,17 +366,22 @@ impl QztReader {
     ///
     /// Returns `None` when the container has no Document Index. Entries are not
     /// sorted: the writer keeps caller-supplied order, so `logical_offset` need
-    /// not increase and ranges may overlap. No content chunk is read or decoded.
+    /// not increase and ranges may overlap. This accessor reads and decodes no
+    /// content chunk.
     ///
     /// Open checks only the Document Index block (block checksum, deterministic
     /// CBOR schema, container binding and unique `doc_id`s; see
     /// [`IndexVerificationStatus::StoredBlockVerified`]). Entry values such as
     /// logical and chunk ranges, line coordinates, `doc_id_hash` and `checksum`
-    /// are returned as stored and are not checked against the content. For an
-    /// untrusted container, run [`Self::verify`] with [`VerifyLevel::Deep`]
-    /// before relying on them (it still only bounds-checks line coordinates),
-    /// or read with [`Self::read_range_verified`], which fails when the range is
-    /// out of bounds or the bytes do not match `checksum`.
+    /// are returned as stored and are not checked against the content.
+    ///
+    /// For an untrusted container, [`Self::verify`] with [`VerifyLevel::Deep`]
+    /// checks each entry's `doc_id_hash`, document `checksum`, logical range
+    /// bounds and chunk range, but only bounds-checks line coordinates.
+    /// [`Self::read_range_verified`] checks only the offset and length it is
+    /// given against the checksum the caller passes; it says nothing about the
+    /// entry's other fields, and passing the entry's own `checksum` proves only
+    /// that the stored range and checksum agree.
     #[must_use]
     pub fn documents(&self) -> Option<&[DocumentEntry]> {
         document_entries(&self.details)
@@ -722,17 +727,22 @@ impl<R: ReadAt> QztFileReader<R> {
     ///
     /// Returns `None` when the container has no Document Index. Entries are not
     /// sorted: the writer keeps caller-supplied order, so `logical_offset` need
-    /// not increase and ranges may overlap. No content chunk is read or decoded.
+    /// not increase and ranges may overlap. This accessor reads and decodes no
+    /// content chunk.
     ///
     /// Open checks only the Document Index block (block checksum, deterministic
     /// CBOR schema, container binding and unique `doc_id`s; see
     /// [`IndexVerificationStatus::StoredBlockVerified`]). Entry values such as
     /// logical and chunk ranges, line coordinates, `doc_id_hash` and `checksum`
-    /// are returned as stored and are not checked against the content. For an
-    /// untrusted container, run [`Self::verify`] with [`VerifyLevel::Deep`]
-    /// before relying on them (it still only bounds-checks line coordinates),
-    /// or read with [`Self::read_range_verified`], which fails when the range is
-    /// out of bounds or the bytes do not match `checksum`.
+    /// are returned as stored and are not checked against the content.
+    ///
+    /// For an untrusted container, [`Self::verify`] with [`VerifyLevel::Deep`]
+    /// checks each entry's `doc_id_hash`, document `checksum`, logical range
+    /// bounds and chunk range, but only bounds-checks line coordinates.
+    /// [`Self::read_range_verified`] checks only the offset and length it is
+    /// given against the checksum the caller passes; it says nothing about the
+    /// entry's other fields, and passing the entry's own `checksum` proves only
+    /// that the stored range and checksum agree.
     #[must_use]
     pub fn documents(&self) -> Option<&[DocumentEntry]> {
         document_entries(&self.details)
