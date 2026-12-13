@@ -2,9 +2,42 @@
 
 ## Unreleased
 
+Future work after the selected pre.7 preview belongs here.
+
+## 0.1.0-pre.7 - 2026-12-13
+
+Unpublished candidate technical preview. Publication is gated on exact-source
+candidate evidence; actual Release URLs are verified separately after any
+publication. This is a GitHub binary prerelease candidate, not a crates.io
+publication. See the [candidate notes](docs/releases/v0.1.0-pre.7-candidate.md)
+for migration examples.
+
+### Breaking
+
+These four changes come from #344 / PR #345. QZT v0.1 and QZI v1/v2 bytes are
+unchanged.
+
+- `build_search_sidecar_from_file_with_line_limit(reader, kind, max_line_bytes)`
+  is removed. Use `build_search_sidecar_from_file_with_options(reader, kind,
+  SidecarBuildOptions { max_line_bytes, ..Default::default() })`.
+- `RawTokenIndex::from_parts` takes a sixth argument, `limits:
+  IndexBuildLimits`. `RawNgramIndex::from_parts` keeps its signature and reads
+  `options.limits`.
+- `TokenIndexBuildOptions` and `NgramIndexBuildOptions` gain a public
+  `limits: IndexBuildLimits` field. Struct literals and patterns that name
+  every field without `..` no longer compile.
+- Index construction enforces `IndexBuildLimits` by default (1,000,000
+  granules, 262,144 distinct keys, 8,000,000 key/granule pairs, 16 MiB
+  distinct key bytes, 128 MiB encoded bytes). A token or n-gram build, a QZI
+  build, transient `qzt search` and `qzt sidecar-rebuild` return
+  `ResourceLimitExceeded` (CLI exit 1) when any default is exceeded, including
+  for inputs that pre.6 accepted. Set larger limits explicitly to admit them.
+
+### Changes
+
 - Make the OneComp-comparable inputs (CPython-compatible MT19937
   `random.Random`, corpus loading and needle sampler, SHA-256 and corpus
-  SHA-256) reusable (#357). They move to
+  SHA-256) reusable (#357, PR #362). They move to
   `examples/onecomp-comparable/conditions/`, the only copy, which the example,
   `tests/phase65_onecomp_conditions.rs` and the new unpublished,
   dependency-free `qzt-onecomp-conditions` package in
@@ -16,14 +49,14 @@
   unchanged.
 - Add `read_ranges_verified(&[VerifiedRange])` to `QztReader` and
   `QztFileReader`, and the public `VerifiedRange { offset, length, checksum }`
-  (#356). It returns one buffer per range in input order, each equal to what
+  (#356, PR #361). It returns one buffer per range in input order, each equal to what
   `read_range_verified` returns for that range. Ranges may be unsorted,
   overlapping, repeated or empty. Each chunk is decoded at most once per call.
   It fails closed: any bounds, algorithm, decode or checksum error returns that
   error and no bytes. Per-chunk limits apply as for `read_range`; there is no
   limit on the total bytes returned. Additive only: QZT v0.1 bytes, existing
   APIs and CLI JSON are unchanged.
-- Make `footer_checksum()` public on `QztReader` and `QztFileReader` (#355).
+- Make `footer_checksum()` public on `QztReader` and `QztFileReader` (#355, PR #359).
   It returns the BLAKE3 of the bytes from the Footer Payload offset up to the
   start of the 64-byte Footer Trailer, the same value a QZI sidecar stores in
   `source_qzt_footer_checksum`, so callers can bind derived data to a container
@@ -33,24 +66,40 @@
   whole-container hash. Additive only: QZT v0.1 bytes, existing APIs and CLI
   JSON are unchanged.
 - Add `documents()` and `document(doc_id)` to `QztReader` and `QztFileReader`
-  (#354). They return the stored Document Index entries (`DocumentEntry`) that
+  (#354, PR #358). They return the stored Document Index entries (`DocumentEntry`) that
   were validated at open, or `None` when the container has no Document Index or
   the id is absent. No content chunk is decoded. Additive only: QZT v0.1 bytes,
   existing APIs and CLI JSON are unchanged.
 - Add shared `IndexBuildLimits` to token/ngram source builders, materialized
   index encoding and QZI construction: 1,000,000 granules, 262,144 distinct
   keys, 8,000,000 key/granule pairs, 16 MiB distinct key bytes and 128 MiB
-  encoded bytes by default. These are named logical-structure/phase limits,
+  encoded bytes by default (#344, PR #345). These are named logical-structure/phase limits,
   not a process RSS ceiling. Prior accepted inputs may now need explicit limits.
-- Add five `--max-build-*` options to transient `search` and `sidecar-rebuild`.
-  Invalid arguments exit 2 before I/O; overruns exit 1 without partial indexes
+- Add five `--max-build-*` options to transient `search` and `sidecar-rebuild`
+  (#344, PR #345). Invalid arguments exit 2 before I/O; overruns exit 1 without partial indexes
   or replacement of an existing QZI. Build options with `--sidecar` are rejected.
 - Replace the preview `build_search_sidecar_from_file_with_line_limit` API with
-  `build_search_sidecar_from_file_with_options` / `SidecarBuildOptions`.
+  `build_search_sidecar_from_file_with_options` / `SidecarBuildOptions` (#344, PR #345).
   Both raw build-option structs gain `limits`; token `from_parts` now takes an
   explicit `IndexBuildLimits`. Reader/query limits and QZT/QZI formats remain
   unchanged. Scalar n-grams are emitted incrementally before admission rather
   than building a temporary full-line key vector.
+- Update the zstd crates compiled into the qzt binaries to the minimum
+  versions that clear the OSV advisories reported against them (PR #352): zstd
+  0.13.3 → 0.13.4, zstd-safe 7.2.4 → 7.4.0 and zstd-sys 2.0.16 → 2.1.2, which
+  still bundles libzstd 1.5.7. These releases are licensed BSD-3-Clause; the
+  versions they replace were MIT (zstd), MIT OR Apache-2.0 (zstd-safe) and
+  MIT/Apache-2.0 (zstd-sys). Distributed binaries therefore now contain
+  BSD-3-Clause code, and `deny.toml` allows that licence. The dev-only
+  serde_json (1.0.150 → 1.0.157) and rustix (1.1.4 → 1.1.6, through tempfile)
+  also move to fixed versions; they are not in the binaries. `Cargo.toml` is
+  unchanged.
+- Add the `onecomp-comparable` Cargo example (PR #353). It runs qzt on the same
+  observations, seed and needles as OneCompression's `benchmark/compaction`
+  (`formal-v1`) and records storage ratio, exact restore, range restore, QZI
+  needle recall and pack/index latency. It shows OneComp's published LogHub
+  figures only when the corpus SHA-256, observation ids, seed and
+  `--context-chars` match that run. No library, CLI or dependency change.
 
 These changes are local source work after published pre.6; the public pre.6
 binary does not have the new construction options. See

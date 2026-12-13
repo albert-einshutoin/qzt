@@ -1,5 +1,16 @@
 # QZT リリースチェックリスト
 
+## 選択した候補: pre.7（未公開）
+
+`0.1.0-pre.7` / `v0.1.0-pre.7`をmain `0c7ae889a1db625c187abcd61c29468868d777d0`から
+選択しました。最終sourceは候補PRの正確なmerge SHAです。**公開していません**。
+pre.7には#344（PR #345）によるlibraryの破壊的変更が4件あり、pre.6で受け付けた
+入力を拒否しうるindex構築の既定上限を含みます。
+[候補ノート](releases/v0.1.0-pre.7-candidate.ja.md)にpre.6以降の13件のPR、
+移行例、受入gateを示します。受入gateは、変更しない読み取り専用の
+`release-candidate.yml`を正確なmerge SHAで手動dispatchするものです。
+tag、Release、crates.io公開は別判断です。READMEの導入先は公開済みpre.6のままです。
+
 ## 公開済みcontext preview: pre.6
 
 `v0.1.0-pre.6`は固定製品source `0c8110e6b6e08513b4def3f636b5b79d068e275f`から公開しました。

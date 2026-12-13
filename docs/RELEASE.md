@@ -1,5 +1,17 @@
 # QZT Release Checklist
 
+## Selected candidate: pre.7 (unpublished)
+
+`0.1.0-pre.7` / `v0.1.0-pre.7` is selected from main
+`0c7ae889a1db625c187abcd61c29468868d777d0`; the final source is the exact merge SHA
+of the candidate PR. It is **not published**. pre.7 contains four breaking library
+changes from #344 (PR #345), including default index-construction limits that
+can reject inputs pre.6 accepted. The [candidate notes](releases/v0.1.0-pre.7-candidate.md)
+list the 13 PRs since pre.6, migration examples and the acceptance gate: the
+unchanged read-only `release-candidate.yml` dispatched with the exact merge SHA.
+Tag, Release and crates.io publication stay separate decisions. README install
+paths remain on published pre.6.
+
 ## Published context preview: pre.6
 
 `v0.1.0-pre.6` is published from `0c8110e6b6e08513b4def3f636b5b79d068e275f`. The
