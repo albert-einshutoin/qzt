@@ -16,8 +16,8 @@ use qzt::{
 };
 use serde_json::{Value, json};
 
-use crate::corpus::Observation;
-use crate::sha256::sha256_hex;
+use qzt_onecomp_conditions::corpus::Observation;
+use qzt_onecomp_conditions::sha256::sha256_hex;
 
 type BoxResult<T> = Result<T, Box<dyn Error>>;
 

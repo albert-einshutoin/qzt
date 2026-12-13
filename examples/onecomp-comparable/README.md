@@ -51,8 +51,10 @@ cargo run --release --example onecomp-comparable -- \
 
 ## Observation rules
 
-These follow `run_benchmark.py`, through a CPython-compatible `random.Random`
-(`pyrandom.rs`):
+These follow `run_benchmark.py`, through a CPython-compatible `random.Random`.
+The generator, corpus loading, needle sampler and SHA-256 live in the
+unpublished `qzt-onecomp-conditions` package (`crates/onecomp-conditions/`),
+so other harnesses can reuse the same inputs:
 
 - **Corpus mode.** Every file under `--corpus` (or the file itself) with
   visible text is one observation. Files are read verbatim, in path order,

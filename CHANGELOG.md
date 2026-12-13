@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Move the OneComp-comparable inputs (CPython-compatible MT19937
+  `random.Random`, corpus loading and needle sampler, SHA-256 and corpus
+  SHA-256) from `examples/onecomp-comparable/` into the unpublished,
+  dependency-free `qzt-onecomp-conditions` package in
+  `crates/onecomp-conditions/` (#357), so other harnesses can reuse them. The
+  example now uses it and gives the same needles and corpus SHA-256 for a
+  seed. It is a path-only dev-dependency, which `cargo package` drops;
+  `deny.toml` now allows versionless path dependencies only in
+  dev-dependencies and unpublished crates. qzt's library API, QZT v0.1 bytes and CLI JSON are
+  unchanged.
 - Add `read_ranges_verified(&[VerifiedRange])` to `QztReader` and
   `QztFileReader`, and the public `VerifiedRange { offset, length, checksum }`
   (#356). It returns one buffer per range in input order, each equal to what

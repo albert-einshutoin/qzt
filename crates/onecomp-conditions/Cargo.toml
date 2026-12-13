@@ -1,0 +1,17 @@
+[package]
+name = "qzt-onecomp-conditions"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.87"
+description = "Seeded inputs of OneCompression's benchmark/compaction for qzt comparison harnesses"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Same permanent allow as qzt's manifest: must_use is applied selectively.
+must_use_candidate = "allow"

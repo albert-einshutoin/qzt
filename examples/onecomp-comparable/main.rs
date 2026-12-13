@@ -7,11 +7,8 @@
 //!
 //! See `examples/onecomp-comparable/README.md` for what is and is not comparable.
 
-mod corpus;
 mod measure;
-mod pyrandom;
 mod report;
-mod sha256;
 
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
@@ -22,8 +19,9 @@ use std::process::Command;
 use qzt::IndexBuildLimits;
 use serde_json::{Value, json};
 
-use crate::corpus::Observation;
 use crate::measure::Settings;
+use qzt_onecomp_conditions::corpus::{self, Observation};
+use qzt_onecomp_conditions::sha256;
 
 /// Reference defaults (`run_benchmark.py`).
 const DEFAULT_SEED: u64 = 20_260_829;

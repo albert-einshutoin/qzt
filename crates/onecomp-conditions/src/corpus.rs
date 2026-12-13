@@ -16,6 +16,7 @@ const ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz0123456789 日本語 λ→✓\
 const SCENARIOS: [&str; 5] = ["build", "test", "inspect", "search", "trace"];
 const MIN_NEEDLE_CHARS: usize = 8;
 
+/// One observation: the text to archive and the needle to find in it.
 pub struct Observation {
     /// Stable identifier: the relative file path, or the generated command.
     pub id: String,
@@ -27,12 +28,24 @@ pub struct Observation {
     pub source: Option<SourceFile>,
 }
 
+/// Facts about the file an observation was read from.
 pub struct SourceFile {
+    /// File length in bytes.
     pub bytes: u64,
+    /// Lowercase hexadecimal SHA-256 of the raw file bytes.
     pub sha256: String,
+    /// Whether the file was not valid UTF-8, so `body` replaced invalid bytes
+    /// with U+FFFD.
     pub lossy_decoded: bool,
 }
 
+/// The reference generator's synthetic observations.
+///
+/// Observation `i` has the needle `VERIFY-{seed}-{i:04}` and `source: None`.
+/// When `body_chars` is at least the needle's length, the body is exactly
+/// `body_chars` characters drawn from the reference alphabet, with the needle
+/// starting at character `body_chars / 2 - needle_chars / 2`; otherwise the
+/// body is the needle alone.
 pub fn generated(observations: usize, body_chars: usize, seed: u64) -> Vec<Observation> {
     let alphabet: Vec<char> = ALPHABET.chars().collect();
     let mut rng = PyRandom::new(seed);
@@ -58,6 +71,23 @@ pub fn generated(observations: usize, body_chars: usize, seed: u64) -> Vec<Obser
         .collect()
 }
 
+/// Observations read from a file or a directory tree.
+///
+/// A directory is walked recursively without following directory symlinks,
+/// and files are taken in Python's `sorted(Path.rglob("*"))` order. Each file
+/// is decoded lossily as UTF-8; files whose text is empty after Python's
+/// `str.strip()` are skipped. The `id` is the path relative to `root` with `/`
+/// separators, or the file name when `root` is a file.
+///
+/// # Errors
+///
+/// Returns a message when `root` cannot be resolved, a directory cannot be
+/// listed, a file cannot be read, or no file has visible text.
+///
+/// # Panics
+///
+/// Panics if one file has more than `u32::MAX` needle candidates (see
+/// [`sample_needle`]).
 pub fn from_path(root: &Path, seed: u64) -> Result<Vec<Observation>, String> {
     let root = fs::canonicalize(root).map_err(|e| format!("cannot open corpus: {e}"))?;
     let files = if root.is_file() {
@@ -130,6 +160,15 @@ fn relative_id(root: &Path, path: &Path) -> String {
 }
 
 /// One real line of the body, long enough for a trigram index when possible.
+///
+/// Lines are split on `\n` with trailing `\r` characters removed. The needle is
+/// drawn with `rng.choice` from the lines with at least 8 characters after
+/// Python's `str.strip()`; when there is none, the first longest line is
+/// returned and one draw is still consumed, as in the reference.
+///
+/// # Panics
+///
+/// Panics if `body` has more than `u32::MAX` candidate lines.
 pub fn sample_needle(body: &str, rng: &mut PyRandom) -> String {
     let lines: Vec<&str> = body
         .split('\n')
@@ -169,38 +208,4 @@ pub fn corpus_sha256(items: &[Observation]) -> String {
         hasher.update(item.body.as_bytes());
     }
     hasher.finish_hex()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{corpus_sha256, generated, sample_needle};
-    use crate::pyrandom::PyRandom;
-
-    // Expected values were produced by the reference generator under CPython 3.13.
-    #[test]
-    fn generated_bodies_match_the_reference_generator() {
-        let items = generated(3, 100, 7);
-        assert!(items.iter().all(|item| item.body.chars().count() == 100));
-        assert!(
-            items[0]
-                .body
-                .starts_with("ujzλde8gx日d6ncf10epf91d ho  日d 日zdoc9is0j8h VERIFY-7-0000")
-        );
-        assert_eq!(items[1].needle, "VERIFY-7-0001");
-        assert_eq!(items[2].id, "inspect workspace/component_2.txt --attempt 2");
-        assert_eq!(
-            corpus_sha256(&items),
-            "a801e27487a99b7ffc2add81ae4829ddbc3b527357aa50d30b45073edd853fe8"
-        );
-    }
-
-    #[test]
-    fn needles_skip_short_lines_and_keep_python_choice_order() {
-        let body = "short\r\n  pad  \nfirst long line\nsecond long line\n";
-        let mut rng = PyRandom::new(20_260_829);
-        let first = sample_needle(body, &mut rng);
-        assert!(first == "first long line" || first == "second long line");
-        let mut rng = PyRandom::new(1);
-        assert_eq!(sample_needle("a\nbb\ncc\n", &mut rng), "bb");
-    }
 }

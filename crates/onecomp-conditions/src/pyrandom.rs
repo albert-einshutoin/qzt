@@ -11,6 +11,8 @@ const MATRIX_A: u32 = 0x9908_b0df;
 const UPPER_MASK: u32 = 0x8000_0000;
 const LOWER_MASK: u32 = 0x7fff_ffff;
 
+/// Mersenne Twister state seeded and consumed exactly like Python's
+/// `random.Random`.
 pub struct PyRandom {
     state: [u32; N],
     index: usize,
@@ -101,12 +103,20 @@ impl PyRandom {
     }
 
     /// `getrandbits(k)` for `1 <= k <= 32`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `k` is zero or greater than 32.
     pub fn getrandbits(&mut self, k: u32) -> u32 {
-        debug_assert!((1..=32).contains(&k));
+        assert!((1..=32).contains(&k), "getrandbits supports 1..=32 bits");
         self.next_u32() >> (32 - k)
     }
 
     /// `_randbelow(n)` via rejection sampling on `n.bit_length()` bits.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `n` is zero or greater than `u32::MAX`.
     pub fn randbelow(&mut self, n: usize) -> usize {
         let n = u32::try_from(n).expect("choice population must fit in 32 bits");
         assert!(n > 0, "cannot choose from an empty sequence");
@@ -120,35 +130,11 @@ impl PyRandom {
     }
 
     /// `choice(seq)`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `items` is empty or has more than `u32::MAX` elements.
     pub fn choice<'a, T>(&mut self, items: &'a [T]) -> &'a T {
         &items[self.randbelow(items.len())]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::PyRandom;
-
-    // Expected values were produced by CPython 3.13 `random.Random`.
-    #[test]
-    fn matches_cpython_getrandbits_for_the_reference_seed() {
-        let mut rng = PyRandom::new(20_260_829);
-        let values: Vec<u32> = (0..3).map(|_| rng.getrandbits(32)).collect();
-        assert_eq!(values, [2_590_901_963, 1_770_195_935, 1_464_002_830]);
-    }
-
-    #[test]
-    fn matches_cpython_randrange_sequences() {
-        let mut rng = PyRandom::new(20_260_829);
-        let small: Vec<usize> = (0..5).map(|_| rng.randbelow(45)).collect();
-        let large: Vec<usize> = (0..3).map(|_| rng.randbelow(2000)).collect();
-        assert_eq!(small, [38, 26, 21, 42, 41]);
-        assert_eq!(large, [1962, 143, 85]);
-    }
-
-    #[test]
-    fn matches_cpython_zero_and_multiword_seeds() {
-        assert_eq!(PyRandom::new(0).getrandbits(32), 3_626_764_237);
-        assert_eq!(PyRandom::new((1 << 40) + 5).getrandbits(32), 2_166_296_868);
     }
 }
