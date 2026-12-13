@@ -10,7 +10,9 @@ pub struct ResourceLimits {
     pub max_uncompressed_chunk_size: u64,
     /// Maximum bytes accepted for one embedded zstd dictionary.
     pub max_dictionary_size: u64,
-    /// Maximum bytes accepted for one index block.
+    /// Maximum bytes accepted for one index block. The Footer Payload size
+    /// declared by the Footer Trailer is checked against it before the
+    /// payload is read.
     pub max_index_block_size: u64,
     /// Maximum cumulative bytes requested for decoded Dense Line Index entry
     /// and offset vectors. Stored index block bytes have a separate limit.

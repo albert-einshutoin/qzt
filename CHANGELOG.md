@@ -22,6 +22,41 @@ Future work after the published pre.7 preview belongs here.
   `footer_checksum()` value. QZI sidecars built for those files by
   v0.1.0-pre.7 or earlier are rejected with `ContainerCorrupt` and must be
   rebuilt.
+- Readers check the Footer Payload size declared by the Footer Trailer
+  against `ResourceLimits::max_index_block_size` (64 MiB by default) before
+  reading, copying or allocating the payload. In-memory `QztReader::open*`
+  now copies the input only after it passes open. v0.1.0-pre.7 read whatever
+  size the Trailer declared, up to the file length, and copied the whole input
+  first. Files whose declared Footer Payload size is over the cap are now
+  rejected at open with `ResourceLimitExceeded`. qzt-written Footer Payloads
+  are a few hundred bytes, so their files are unaffected. The Footer Payload
+  decode now uses the caller's CBOR limits instead of the default ones. To
+  accept a larger payload, pass `open_with_limits` /
+  `open_read_at_with_limits` limits that cover it. `max_index_block_size`,
+  `max_cbor_allocation` and `max_cbor_items` are checked independently, so
+  raise only the one that is short. `max_index_block_size` must be at least
+  the payload size. `max_cbor_allocation` (16 MiB by default) is charged for
+  every byte and text string, map keys included, plus the encoded length of
+  every map key, which is copied for the canonical-order check.
+  `max_cbor_items` (1,000,000 by default) counts decoded CBOR values.
+
+### Documentation
+
+- Correct the pre.7 entry for `documents()` and `document(doc_id)` (#354,
+  PR #358). `documents()` returns entries in stored (caller-supplied) order,
+  not sorted by `logical_offset`, and ranges may overlap. Open checks only the
+  Document Index block (block checksum, schema, container binding and unique
+  ids), not each entry's ranges, line coordinates, `doc_id_hash` or
+  `checksum`. For an untrusted container, `verify(VerifyLevel::Deep)` checks
+  each entry's `doc_id_hash`, document `checksum`, logical range bounds and
+  chunk range, but only bounds-checks line coordinates. `read_range_verified`
+  checks the bytes restored from the requested range against the caller's
+  expected checksum. It does not verify the range's original position or any
+  other entry metadata. If you pass the entry's `logical_offset`,
+  `byte_length` and `checksum`, success shows only that the bytes at that
+  range match the stored checksum. The `documents()` and `document(doc_id)`
+  accessors themselves read and decode no content chunk. Docs and tests only:
+  behavior is unchanged.
 
 ### Release records
 
