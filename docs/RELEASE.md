@@ -1,5 +1,21 @@
 # QZT Release Checklist
 
+## Selected candidate: pre.8 (unpublished)
+
+`0.1.0-pre.8` / `v0.1.0-pre.8` is selected from main
+`5c8783ec94667e5414709d3000f54db80ef64552`; the final source is the exact merge SHA
+of the candidate PR. It is **not published**. pre.8 contains two breaking reader
+changes that alter which inputs are accepted: `footer_checksum()` and the QZI
+source binding cover only the Footer Payload range (#367), so QZI sidecars for
+containers with bytes between the Footer Payload and the Trailer do not bind
+across pre.7 and pre.8; and the declared Footer Payload size is capped by
+`ResourceLimits::max_index_block_size` (default 64 MiB, #368). qzt-written
+containers are unaffected by both. The [candidate notes](releases/v0.1.0-pre.8-candidate.md)
+list the 5 PRs since pre.7, migration and the acceptance gate: the unchanged
+read-only `release-candidate.yml` dispatched with the exact merge SHA. Tag,
+Release and crates.io publication stay separate decisions. README install paths
+remain on published pre.7.
+
 ## Published preview: pre.7
 
 `v0.1.0-pre.7` is published from `6cd31d2926f8b84f8ff34746272643c95f402733`, the

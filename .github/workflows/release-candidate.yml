@@ -1,4 +1,4 @@
-name: Verify v0.1.0-pre.7 candidate and release build path
+name: Verify v0.1.0-pre.8 candidate and release build path
 
 # The release workflow remains tag-only. This job builds unpublished artifacts
 # only before publication, for PR review or an explicitly selected main SHA.
@@ -40,7 +40,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pre7-candidate-${{ github.event.pull_request.number || inputs.candidate_sha }}
+  group: pre8-candidate-${{ github.event.pull_request.number || inputs.candidate_sha }}
   cancel-in-progress: true
 
 jobs:
@@ -77,15 +77,15 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = '${{ steps.source.outputs.sha }}'
           test -z "$(git status --porcelain)"
-          test "$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)" = '0.1.0-pre.7'
-          tag_refs="$(git ls-remote --tags origin refs/tags/v0.1.0-pre.7)"
+          test "$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)" = '0.1.0-pre.8'
+          tag_refs="$(git ls-remote --tags origin refs/tags/v0.1.0-pre.8)"
           if [ -n "$tag_refs" ]; then
             if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
               echo 'build_candidate=false' >> "$GITHUB_OUTPUT"
-              echo 'v0.1.0-pre.7 is already published; skipping the pre-publication candidate build. Use verify-published-release.yml for published assets.' >> "$GITHUB_STEP_SUMMARY"
+              echo 'v0.1.0-pre.8 is already published; skipping the pre-publication candidate build. Use verify-published-release.yml for published assets.' >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            echo 'v0.1.0-pre.7 is already published; a new pre-publication candidate cannot be built.' >&2
+            echo 'v0.1.0-pre.8 is already published; a new pre-publication candidate cannot be built.' >&2
             exit 1
           fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
@@ -113,8 +113,8 @@ jobs:
           set -euo pipefail
           test "$(dist --version)" = 'cargo-dist 0.31.0'
           mkdir -p target/candidate
-          dist plan --tag=v0.1.0-pre.7 --allow-dirty --output-format=json > target/candidate/plan-dist-manifest.json
-          test "$(jq -r .announcement_tag target/candidate/plan-dist-manifest.json)" = 'v0.1.0-pre.7'
+          dist plan --tag=v0.1.0-pre.8 --allow-dirty --output-format=json > target/candidate/plan-dist-manifest.json
+          test "$(jq -r .announcement_tag target/candidate/plan-dist-manifest.json)" = 'v0.1.0-pre.8'
           for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
             if [ "$target" = x86_64-pc-windows-msvc ]; then extension=zip; else extension=tar.xz; fi
             jq -e --arg name "qzt-${target}.${extension}" '.artifacts[$name].kind == "executable-zip"' target/candidate/plan-dist-manifest.json >/dev/null
@@ -214,16 +214,16 @@ jobs:
           python scripts/record-build-environment.py record \
             --source-sha '${{ needs.plan.outputs.source_sha }}' --target '${{ matrix.target }}' \
             --profile 'dist (release with thin LTO)' --features 'default; no feature override' \
-            --build-command 'dist build --tag=v0.1.0-pre.7 --print=linkage --allow-dirty --output-format=json --artifacts=local --target=${{ matrix.target }}' \
+            --build-command 'dist build --tag=v0.1.0-pre.8 --print=linkage --allow-dirty --output-format=json --artifacts=local --target=${{ matrix.target }}' \
             --output "$BUILD_ENV_NAME"
-          scripts/release-workflow-build.sh build --tag=v0.1.0-pre.7 --print=linkage --allow-dirty --output-format=json --artifacts=local --target='${{ matrix.target }}'
+          scripts/release-workflow-build.sh build --tag=v0.1.0-pre.8 --print=linkage --allow-dirty --output-format=json --artifacts=local --target='${{ matrix.target }}'
           python scripts/record-build-environment.py verify --input "$BUILD_ENV_NAME"
           echo "paths<<EOF" >> "$GITHUB_OUTPUT"
           scripts/release-workflow-build.sh print-local >> "$GITHUB_OUTPUT"
           echo "EOF" >> "$GITHUB_OUTPUT"
           scripts/release-workflow-build.sh copy
           python scripts/verify-release-candidate.py local \
-            --manifest "$BUILD_MANIFEST_NAME" --source-sha '${{ needs.plan.outputs.source_sha }}' --expected-tag v0.1.0-pre.7 \
+            --manifest "$BUILD_MANIFEST_NAME" --source-sha '${{ needs.plan.outputs.source_sha }}' --expected-tag v0.1.0-pre.8 \
             --build-env "$BUILD_ENV_NAME" \
             --target '${{ matrix.target }}' \
             --archive 'target/distrib/${{ matrix.archive }}' \
@@ -241,7 +241,7 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: pre7-evidence-${{ matrix.target }}-${{ needs.plan.outputs.source_sha }}
+          name: pre8-evidence-${{ matrix.target }}-${{ needs.plan.outputs.source_sha }}
           path: target/candidate/${{ matrix.target }}-evidence.json
           if-no-files-found: error
           retention-days: 14
@@ -293,16 +293,16 @@ jobs:
           python scripts/record-build-environment.py record \
             --source-sha '${{ needs.plan.outputs.source_sha }}' --target global \
             --profile 'global artifacts; no Rust compile' --features 'not applicable' \
-            --build-command 'dist build --tag=v0.1.0-pre.7 --allow-dirty --output-format=json --artifacts=global' \
+            --build-command 'dist build --tag=v0.1.0-pre.8 --allow-dirty --output-format=json --artifacts=global' \
             --output "$BUILD_ENV_NAME"
-          scripts/release-workflow-build.sh build --tag=v0.1.0-pre.7 --allow-dirty --output-format=json --artifacts=global
+          scripts/release-workflow-build.sh build --tag=v0.1.0-pre.8 --allow-dirty --output-format=json --artifacts=global
           echo "paths<<EOF" >> "$GITHUB_OUTPUT"
           scripts/release-workflow-build.sh print-global >> "$GITHUB_OUTPUT"
           echo "EOF" >> "$GITHUB_OUTPUT"
           scripts/release-workflow-build.sh copy
           python scripts/record-build-environment.py verify --input "$BUILD_ENV_NAME"
           python scripts/verify-release-candidate.py global \
-            --manifest "$BUILD_MANIFEST_NAME" --source-sha '${{ needs.plan.outputs.source_sha }}' --expected-tag v0.1.0-pre.7 \
+            --manifest "$BUILD_MANIFEST_NAME" --source-sha '${{ needs.plan.outputs.source_sha }}' --expected-tag v0.1.0-pre.8 \
             --build-env "$BUILD_ENV_NAME" \
             --distrib target/distrib --output target/candidate/global-evidence.json
           test -z "$(git status --porcelain)"
@@ -317,7 +317,7 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: pre7-evidence-global-${{ needs.plan.outputs.source_sha }}
+          name: pre8-evidence-global-${{ needs.plan.outputs.source_sha }}
           path: target/candidate/global-evidence.json
           if-no-files-found: error
           retention-days: 14
@@ -362,11 +362,11 @@ jobs:
             --artifacts artifacts --staged target/candidate/staged \
             --plan target/candidate/plan-dist-manifest.json \
             --source-sha '${{ needs.plan.outputs.source_sha }}' \
-            --expected-tag v0.1.0-pre.7 \
+            --expected-tag v0.1.0-pre.8 \
             --output target/candidate/assembly-evidence.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: pre7-assembly-evidence-${{ needs.plan.outputs.source_sha }}
+          name: pre8-assembly-evidence-${{ needs.plan.outputs.source_sha }}
           path: target/candidate/assembly-evidence.json
           if-no-files-found: error
           retention-days: 14
@@ -386,32 +386,32 @@ jobs:
         with:
           name: artifacts-build-local-aarch64-apple-darwin
           path: target/distrib
-      - name: Compare published pre.3 and candidate pre.7 on the fixed fixture
+      - name: Compare published pre.3 and candidate pre.8 on the fixed fixture
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = '${{ needs.plan.outputs.source_sha }}'
-          mkdir -p target/candidate/pre3 target/candidate/pre7
+          mkdir -p target/candidate/pre3 target/candidate/pre8
           pre3_archive=target/candidate/qzt-pre3-aarch64-apple-darwin.tar.xz
           curl --proto '=https' --tlsv1.2 -fsSL \
             https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.3/qzt-aarch64-apple-darwin.tar.xz \
             -o "$pre3_archive"
           test "$(shasum -a 256 "$pre3_archive" | awk '{ print $1 }')" = \
             '0e51e0a1945b984500ae27a21e56930ba4b06a744a639feffa696307b1255b20'
-          pre7_archive=target/distrib/qzt-aarch64-apple-darwin.tar.xz
-          test "$(shasum -a 256 "$pre7_archive" | awk '{ print $1 }')" = \
-            "$(awk '{ print $1 }' "${pre7_archive}.sha256")"
+          pre8_archive=target/distrib/qzt-aarch64-apple-darwin.tar.xz
+          test "$(shasum -a 256 "$pre8_archive" | awk '{ print $1 }')" = \
+            "$(awk '{ print $1 }' "${pre8_archive}.sha256")"
           tar -xJf "$pre3_archive" -C target/candidate/pre3
-          tar -xJf "$pre7_archive" -C target/candidate/pre7
+          tar -xJf "$pre8_archive" -C target/candidate/pre8
           python scripts/verify-pre4-compatibility.py \
-            --candidate-tag v0.1.0-pre.7 \
+            --candidate-tag v0.1.0-pre.8 \
             --pre3-bin target/candidate/pre3/qzt-aarch64-apple-darwin/qzt \
-            --candidate-bin target/candidate/pre7/qzt-aarch64-apple-darwin/qzt \
+            --candidate-bin target/candidate/pre8/qzt-aarch64-apple-darwin/qzt \
             --output target/candidate/compatibility.json
           test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: pre7-compatibility-${{ needs.plan.outputs.source_sha }}
+          name: pre8-compatibility-${{ needs.plan.outputs.source_sha }}
           path: target/candidate/compatibility.json
           if-no-files-found: error
           retention-days: 14
@@ -441,12 +441,12 @@ jobs:
         run: |
           python scripts/verify-candidate-installer.py \
             --distrib target/distrib --target x86_64-pc-windows-msvc \
-            --vectors-dir tests/vectors --expected-tag v0.1.0-pre.7 \
+            --vectors-dir tests/vectors --expected-tag v0.1.0-pre.8 \
             --source-sha '${{ needs.plan.outputs.source_sha }}' \
             --output target/candidate/windows-installer.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: pre7-windows-installer-${{ needs.plan.outputs.source_sha }}
+          name: pre8-windows-installer-${{ needs.plan.outputs.source_sha }}
           path: target/candidate/windows-installer.json
           if-no-files-found: error
           retention-days: 14
