@@ -2283,14 +2283,20 @@ fn read_varuint(bytes: &[u8], cursor: &mut usize) -> Result<u64> {
     loop {
         let byte = *bytes.get(*cursor).ok_or(QztError::UnexpectedEof)?;
         *cursor += 1;
+
+        // The tenth group holds only bit 63; any higher payload bit would be
+        // shifted out of the u64 instead of being rejected.
+        if shift == 63 && byte & 0x7f > 1 {
+            return Err(QztError::ContainerCorrupt);
+        }
         value |= u64::from(byte & 0x7f)
             .checked_shl(shift)
             .ok_or(QztError::ContainerCorrupt)?;
 
         if byte & 0x80 == 0 {
-            let mut minimal = Vec::new();
-            write_varuint(value, &mut minimal);
-            if minimal.as_slice() != &bytes[start..*cursor] {
+            // Without overflow, the encoding is the shortest one unless a
+            // multi-byte encoding ends in a zero group (redundant padding).
+            if *cursor - start > 1 && byte == 0 {
                 return Err(QztError::ContainerCorrupt);
             }
             return Ok(value);

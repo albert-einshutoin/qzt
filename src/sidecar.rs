@@ -1803,9 +1803,9 @@ fn read_varuint(bytes: &[u8], cursor: &mut usize) -> Result<u64> {
             .checked_shl(shift)
             .ok_or(QztError::ContainerCorrupt)?;
         if byte & 0x80 == 0 {
-            let mut canonical = Vec::new();
-            write_varuint(value, &mut canonical);
-            if canonical.len() != *cursor - start {
+            // Overflow is rejected above, so the encoding is the shortest one
+            // unless a multi-byte encoding ends in a zero group.
+            if *cursor - start > 1 && byte == 0 {
                 return Err(QztError::ContainerCorrupt);
             }
             return Ok(value);
