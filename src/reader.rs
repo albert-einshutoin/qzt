@@ -2323,3 +2323,7 @@ mod batch_verified_read_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "line_start_contract_tests.rs"]
+mod line_start_contract_tests;
