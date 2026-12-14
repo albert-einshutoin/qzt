@@ -38,6 +38,8 @@ internal_module!(schema);
 internal_module!(search);
 internal_module!(sidecar);
 internal_module!(skeleton);
+#[cfg(test)]
+mod varuint_contract;
 internal_module!(writer);
 
 pub use benchmark::{

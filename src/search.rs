@@ -2313,3 +2313,20 @@ pub(crate) struct TokenSpan {
     pub(crate) start: usize,
     pub(crate) end: usize,
 }
+
+#[cfg(test)]
+mod varuint_tests {
+    use super::read_varuint;
+    use crate::error::QztError;
+    use crate::varuint_contract::{assert_fixed_cases, assert_matches_oracle};
+
+    #[test]
+    fn read_varuint_fixed_input_classes() {
+        assert_fixed_cases(read_varuint, QztError::ContainerCorrupt);
+    }
+
+    #[test]
+    fn read_varuint_matches_canonical_oracle() {
+        assert_matches_oracle(read_varuint, QztError::ContainerCorrupt);
+    }
+}
