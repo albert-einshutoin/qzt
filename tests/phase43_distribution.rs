@@ -297,7 +297,7 @@ fn published_release_verification_keeps_product_and_verifier_separate() {
     assert!(PUBLISHED_VERIFIER.contains("candidate.checksum_matches(archive, sidecar)"));
     assert!(PUBLISHED_VERIFIER.contains("candidate.run_smoke(binary, smoke_work"));
     assert!(PUBLISHED_VERIFIER.contains("VERSION = \"qzt 0.1.0-pre.3\""));
-    assert!(PUBLISHED_WORKFLOW.contains("PRODUCT_SHA: 6cd31d2926f8b84f8ff34746272643c95f402733"));
+    assert!(PUBLISHED_WORKFLOW.contains("PRODUCT_SHA: 858d5eeb097ce240a211ca498d88533c71a5b3f4"));
     assert!(PUBLISHED_WORKFLOW.contains("RELEASE_RUN_ID: ${{ inputs.release_run_id }}"));
     assert!(PUBLISHED_VERIFIER.contains("candidate.check_source_archive_commit"));
     assert!(CI_WORKFLOW.contains("python -m unittest discover -s scripts"));
