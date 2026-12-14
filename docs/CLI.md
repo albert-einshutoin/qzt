@@ -1,10 +1,10 @@
-# qzt CLI Reference (published pre.7; QZT format v0.1)
+# qzt CLI Reference (published pre.8; QZT format v0.1)
 
-This page describes the published `v0.1.0-pre.7` CLI, including context,
+This page describes the published `v0.1.0-pre.8` CLI, including context,
 and its automation contract. The `--max-build-*` options marked pre.7 below
 first shipped in pre.7; earlier public binaries do not have them.
-Product source is `6cd31d2926f8b84f8ff34746272643c95f402733`;
-[actual Release verification](releases/v0.1.0-pre.7-published.md) passed on four native targets.
+Product source is `858d5eeb097ce240a211ca498d88533c71a5b3f4`;
+[actual Release verification](releases/v0.1.0-pre.8-published.md) passed on four native targets.
 Use the [fixed-version installation steps](../README.md#install).
 `v0.1` identifies the container format, not the CLI distribution. Examples
 here use the fixture in [Reproducing the examples](#reproducing-the-examples).
@@ -398,7 +398,7 @@ coverage; successful inspection does not prove that every match has a posting.
 
 ### `qzt sidecar-rebuild <FILE> -o <OUTPUT.qzi> [OPTIONS]`
 
-Published pre.7 binaries support the five `--max-build-*` options listed above
+Published pre.7 and pre.8 binaries support the five `--max-build-*` options listed above
 for both token and n-gram indexes. Earlier public binaries do not support them.
 Limits are inclusive; zero permits no units. Invalid values exit 2 before I/O,
 while overruns/overflow exit 1 without a partial index or a new completed QZI.
