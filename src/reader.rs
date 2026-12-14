@@ -12,6 +12,7 @@ use crate::error::{QztError, Result};
 use crate::fixed::PhysicalRange;
 use crate::chunker::NewlineMode;
 use crate::codec::decode_chunk;
+use crate::dense_line_index::{line_start_count, line_starts};
 use crate::io::{ReadAt, hash_read_at_range, open_file_with_len};
 use crate::limits::ResourceLimits;
 use crate::primitives::{checked_logical_end, checked_physical_end, u64_to_usize, usize_to_u64};
@@ -1262,10 +1263,8 @@ fn read_line_from_entries(
     let local_start = if let Some(dense) = &details.dense_line_index {
         u64_to_usize(dense.line_start_offset(start_index, local_index)?)?
     } else {
-        let starts = local_line_starts(&start_decoded, start_entry.flags);
-        starts
-            .get(local_index)
-            .copied()
+        line_starts(&start_decoded, start_entry.flags)
+            .nth(local_index)
             .ok_or(QztError::LineOutOfRange)?
     };
 
@@ -1315,13 +1314,13 @@ fn verify_deep_entries(
             dense.verify_chunk(chunk_index, &decoded, entry.flags)?;
         }
 
-        let chunk_line_count = usize_to_u64(local_line_starts(&decoded, entry.flags).len())?;
+        let chunk_line_count = line_start_count(&decoded, entry.flags)?;
         if entry.line_count != chunk_line_count {
             return Err(QztError::ChunkTableInvalid);
         }
 
         original_hasher.update(&decoded);
-        text.update(&decoded, entry.flags)?;
+        text.update(&decoded, chunk_line_count)?;
         if let Some(hasher) = document_hasher.as_mut() {
             hasher.feed(entry.logical_offset, &decoded)?;
         }
@@ -1434,11 +1433,12 @@ impl StreamingTextAnalysis {
         }
     }
 
-    fn update(&mut self, decoded: &[u8], flags: u32) -> Result<()> {
-        let starts = local_line_starts(decoded, flags);
+    /// Adds one chunk whose line starts were already counted with
+    /// [`line_start_count`], so the chunk is not scanned for them again.
+    fn update(&mut self, decoded: &[u8], chunk_line_count: u64) -> Result<()> {
         self.line_starts_seen = self
             .line_starts_seen
-            .checked_add(usize_to_u64(starts.len())?)
+            .checked_add(chunk_line_count)
             .ok_or(QztError::ResourceLimitExceeded)?;
 
         for byte in decoded {
@@ -1478,21 +1478,6 @@ fn line_start_chunk_index(entries: &[ChunkEntry], line_zero_based: u64) -> Resul
     } else {
         Err(QztError::LineOutOfRange)
     }
-}
-
-fn local_line_starts(decoded: &[u8], flags: u32) -> Vec<usize> {
-    let mut starts = Vec::new();
-    if flags & STARTS_WITH_LINE_CONTINUATION == 0 && !decoded.is_empty() {
-        starts.push(0);
-    }
-
-    for index in 0..decoded.len() {
-        if decoded[index] == b'\n' && index + 1 < decoded.len() {
-            starts.push(index + 1);
-        }
-    }
-
-    starts
 }
 
 fn append_until_lf(decoded: &[u8], start: usize, output: &mut Vec<u8>) -> bool {
@@ -2323,3 +2308,7 @@ mod batch_verified_read_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "line_start_contract_tests.rs"]
+mod line_start_contract_tests;

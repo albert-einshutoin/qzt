@@ -5,7 +5,7 @@ use crate::cbor::validate_deterministic_with_limits;
 use crate::chunk_table::ChunkEntry;
 use crate::chunker::{plan_chunks, ChunkerOptions, NewlineMode};
 use crate::codec::encode_chunk;
-use crate::dense_line_index::line_start_offsets;
+use crate::dense_line_index::line_start_count;
 use crate::dense_line_index::DenseLineIndex;
 use crate::error::{QztError, Result};
 use crate::fixed::{FooterTrailer, Header};
@@ -529,7 +529,7 @@ impl<W: Read + Write + Seek> QztFileWriter<W> {
         } else {
             0
         };
-        let line_count = usize_to_u64(line_start_offsets(uncompressed, flags)?.len())?;
+        let line_count = line_start_count(uncompressed, flags)?;
         let entry = ChunkEntry {
             chunk_id: usize_to_u64(self.entries.len())?,
             physical_offset: self.physical_offset,
