@@ -1,0 +1,88 @@
+{
+  "aggregate_checksum_entries": [
+    "qzt-aarch64-apple-darwin.tar.xz",
+    "qzt-x86_64-apple-darwin.tar.xz",
+    "qzt-x86_64-pc-windows-msvc.zip",
+    "qzt-x86_64-unknown-linux-gnu.tar.xz",
+    "source.tar.gz"
+  ],
+  "architecture": "x86_64",
+  "artifact_retention_days": 14,
+  "artifacts": {
+    "qzt-installer.ps1": {
+      "sha256": "97c5fcb47509d7f2f66cb0161115eb93355c7ebf556a889a9596e1a5a56e3c13",
+      "size": 21569
+    },
+    "qzt-installer.sh": {
+      "sha256": "13f173bdcf18990b1d6154e1d71c8bf519fa03f4eac876da953cf38802d4e195",
+      "size": 52836
+    },
+    "sha256.sum": {
+      "sha256": "76542d470f9e24eaad6f4739dff09538841d3a312450199dac61654b0c209ba7",
+      "size": 475
+    },
+    "source.tar.gz": {
+      "sha256": "4a34042af60cec6c511ccf85a81e5ea2f0d117d9a34ef92f8614ed0718172872",
+      "size": 5695161
+    },
+    "source.tar.gz.sha256": {
+      "sha256": "62bcbff63a9045fe71cffadcdb3b250292c986d61c5b63223c2e50313910bea7",
+      "size": 81
+    }
+  },
+  "build_environment": {
+    "build_command": "dist build --tag=v0.1.0-pre.8 --allow-dirty --output-format=json --artifacts=global",
+    "build_flags": {
+      "CARGO_BUILD_TARGET": null,
+      "CARGO_ENCODED_RUSTFLAGS": null,
+      "CARGO_PROFILE_DIST_CODEGEN_UNITS": null,
+      "CARGO_PROFILE_DIST_DEBUG": null,
+      "CARGO_PROFILE_DIST_LTO": null,
+      "CARGO_PROFILE_DIST_OPT_LEVEL": null,
+      "CC": null,
+      "CFLAGS": null,
+      "CXX": null,
+      "CXXFLAGS": null,
+      "MACOSX_DEPLOYMENT_TARGET": null,
+      "RUSTFLAGS": null,
+      "RUSTUP_TOOLCHAIN": "stable-x86_64-unknown-linux-gnu",
+      "SDKROOT": null
+    },
+    "build_profile": "global artifacts; no Rust compile",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\nrelease: 1.100.1\ncommit-hash: 3acc79c0c841844675bc53a605922dbfc441e750\ncommit-date: 2026-11-05\nhost: x86_64-unknown-linux-gnu\nlibgit2: 1.9.6 (sys:0.21.0 vendored)\nlibcurl: 8.21.0-DEV (sys:0.4.90+curl-8.21.0 vendored ssl:OpenSSL/3.6.3)\nssl: OpenSSL 3.6.3 9 Jun 2026\nos: Ubuntu 22.4.0 (jammy) [64-bit]",
+    "cargo_dist": "cargo-dist 0.31.0",
+    "cargo_path": "/home/runner/.cargo/bin/cargo",
+    "features": "not applicable",
+    "github_run": {
+      "job": "build-global",
+      "repository": "albert-einshutoin/qzt",
+      "run_attempt": "1",
+      "run_id": "49184754513"
+    },
+    "recorded_at_utc": "2026-12-14T00:26:26.156744+00:00",
+    "runner": {
+      "architecture": "X64",
+      "name": "GitHub Actions 1000075303",
+      "os": "Linux",
+      "platform": "Linux-6.8.0-1073-azure-x86_64-with-glibc2.35"
+    },
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+    "rustc_path": "/home/runner/.cargo/bin/rustc",
+    "rustup_cargo": "/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo",
+    "rustup_rustc": "/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc",
+    "rustup_toolchain": "stable-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)",
+    "schema": "qzt-build-environment-v1",
+    "source_sha": "858d5eeb097ce240a211ca498d88533c71a5b3f4",
+    "target": "global"
+  },
+  "build_environment_sha256": "6ff4372983873a8183dd342f754c921ad3da9c5d57a91c4a1f33ec5ea7251b43",
+  "dist_version": "0.31.0",
+  "installer_download": "not run before publication",
+  "kind": "global",
+  "os": "Linux",
+  "runner": "GitHub Actions 1000075303",
+  "source_sha": "858d5eeb097ce240a211ca498d88533c71a5b3f4",
+  "source_sha256": "4a34042af60cec6c511ccf85a81e5ea2f0d117d9a34ef92f8614ed0718172872",
+  "tag": "v0.1.0-pre.8",
+  "verifier_sha": "858d5eeb097ce240a211ca498d88533c71a5b3f4"
+}

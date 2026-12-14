@@ -1,9 +1,14 @@
 # QZT リリースチェックリスト
 
-## 選択した候補: pre.8（未公開）
+## 公開済みpreview: pre.8
 
-`0.1.0-pre.8` / `v0.1.0-pre.8`をmain `5c8783ec94667e5414709d3000f54db80ef64552`から
-選択しました。最終sourceは候補PRの正確なmerge SHAです。**公開していません**。
+`v0.1.0-pre.8`は候補PR #370の正確なmerge SHA
+`858d5eeb097ce240a211ca498d88533c71a5b3f4`から公開しました。
+[公開検証記録](releases/v0.1.0-pre.8-published.md)は、exact-source candidateと
+実Release URL検証を区別して保存します。全4 native targetのC4 archive/installer workflow、
+F1互換性、native Windows PowerShell（installerとREADME/guideのcommandそのもの）、
+公開14 assetの照合に成功しました。公開run 49187865580 attempt 1は保護された
+`release` environmentを通過しました。READMEの導入先は公開済みpre.8です。
 pre.8には受理する入力を変えるreaderの破壊的変更が2件あります。`footer_checksum()`と
 QZIのsource bindingはFooter Payloadの範囲だけを対象にするため（#367）、Footer Payload
 とTrailerの間に別のbyteがあるcontainerのQZIはpre.7とpre.8の間で結び付きません。また
@@ -11,10 +16,9 @@ QZIのsource bindingはFooter Payloadの範囲だけを対象にするため（#
 制限します（#368）。qztが書いたcontainerはどちらの影響も受けません。
 [候補ノート](releases/v0.1.0-pre.8-candidate.ja.md)にpre.7以降の5件のPR、移行、
 受入gateを示します。受入gateは、変更しない読み取り専用の`release-candidate.yml`を
-正確なmerge SHAで手動dispatchするものです。tag、Release、crates.io公開は別判断です。
-READMEの導入先は公開済みpre.7のままです。
+正確なmerge SHAで手動dispatchするものです。crates.ioには公開していません。
 
-## 公開済みpreview: pre.7
+## 以前の公開済みpreview: pre.7
 
 `v0.1.0-pre.7`は候補PR #363の正確なmerge SHA
 `6cd31d2926f8b84f8ff34746272643c95f402733`から公開しました。
@@ -22,7 +26,7 @@ READMEの導入先は公開済みpre.7のままです。
 実Release URL検証を区別して保存します。全4 native targetのC4 archive/installer workflow、
 F1互換性、native Windows PowerShell（installerとREADME/guideのcommandそのもの）、
 公開14 assetの照合に成功しました。公開run 49126876118 attempt 1は保護された
-`release` environmentを通過しました。READMEの導入先は公開済みpre.7です。
+`release` environmentを通過しました。
 pre.7には#344（PR #345）によるlibraryの破壊的変更が6件あります。compile時の
 API変更4件（新しい`ReleaseBenchmarkOptions::index_build_limits` fieldを含む）、
 pre.6で受け付けた入力を拒否しうるindex構築の既定上限、`RawNgramIndex::from_parts`

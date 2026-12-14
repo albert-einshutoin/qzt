@@ -1,0 +1,98 @@
+{
+  "aggregate_checksum_entries": [
+    "qzt-aarch64-apple-darwin.tar.xz",
+    "qzt-x86_64-apple-darwin.tar.xz",
+    "qzt-x86_64-pc-windows-msvc.zip",
+    "qzt-x86_64-unknown-linux-gnu.tar.xz",
+    "source.tar.gz"
+  ],
+  "assets": {
+    "dist-manifest.json": {
+      "github_digest": "sha256:353d6c6f47a3b60b875aa460dd7f6f93043ccee1f3cb7c7e8de093d98c986f58",
+      "sha256": "353d6c6f47a3b60b875aa460dd7f6f93043ccee1f3cb7c7e8de093d98c986f58",
+      "size": 16259
+    },
+    "qzt-aarch64-apple-darwin.tar.xz": {
+      "github_digest": "sha256:ee366008bc7e02c155d0e6671791a1291d5d24c5ec3a67221abd106e56ffa296",
+      "sha256": "ee366008bc7e02c155d0e6671791a1291d5d24c5ec3a67221abd106e56ffa296",
+      "size": 535764
+    },
+    "qzt-aarch64-apple-darwin.tar.xz.sha256": {
+      "github_digest": "sha256:de9d6c5fc706127c94a33f2eeeb0e8096dfd614596174d758d680cfe3f06d2b3",
+      "sha256": "de9d6c5fc706127c94a33f2eeeb0e8096dfd614596174d758d680cfe3f06d2b3",
+      "size": 99
+    },
+    "qzt-installer.ps1": {
+      "github_digest": "sha256:97c5fcb47509d7f2f66cb0161115eb93355c7ebf556a889a9596e1a5a56e3c13",
+      "sha256": "97c5fcb47509d7f2f66cb0161115eb93355c7ebf556a889a9596e1a5a56e3c13",
+      "size": 21569
+    },
+    "qzt-installer.sh": {
+      "github_digest": "sha256:060ce8533ad68a5fc6ebab603b78f61266876584c1553c2b54ae06d5e4549b67",
+      "sha256": "060ce8533ad68a5fc6ebab603b78f61266876584c1553c2b54ae06d5e4549b67",
+      "size": 52836
+    },
+    "qzt-x86_64-apple-darwin.tar.xz": {
+      "github_digest": "sha256:59b930a511546cf212e6fc6f8df4dc4bb88c44140a849b5c6de55d7cbef85717",
+      "sha256": "59b930a511546cf212e6fc6f8df4dc4bb88c44140a849b5c6de55d7cbef85717",
+      "size": 662048
+    },
+    "qzt-x86_64-apple-darwin.tar.xz.sha256": {
+      "github_digest": "sha256:7baf071c3d474b3f18e90b1cc407f790bab4fd7d52befb7674564f4b554305aa",
+      "sha256": "7baf071c3d474b3f18e90b1cc407f790bab4fd7d52befb7674564f4b554305aa",
+      "size": 98
+    },
+    "qzt-x86_64-pc-windows-msvc.zip": {
+      "github_digest": "sha256:44ff0f476d5f76d438eb57cafd9130bc30707a7b49bf8e2340818e5aafc3be81",
+      "sha256": "44ff0f476d5f76d438eb57cafd9130bc30707a7b49bf8e2340818e5aafc3be81",
+      "size": 699425
+    },
+    "qzt-x86_64-pc-windows-msvc.zip.sha256": {
+      "github_digest": "sha256:fe7c96f56f20a7144d956a04c89eb052bcff42def5fa568e6326094a7d11a6be",
+      "sha256": "fe7c96f56f20a7144d956a04c89eb052bcff42def5fa568e6326094a7d11a6be",
+      "size": 98
+    },
+    "qzt-x86_64-unknown-linux-gnu.tar.xz": {
+      "github_digest": "sha256:f81c244baf9d25e7c4b05a8ef7c8339fafd9a7bcc65fe7c728f1d549db9919f3",
+      "sha256": "f81c244baf9d25e7c4b05a8ef7c8339fafd9a7bcc65fe7c728f1d549db9919f3",
+      "size": 712532
+    },
+    "qzt-x86_64-unknown-linux-gnu.tar.xz.sha256": {
+      "github_digest": "sha256:8e1ff8d49c9197dcf850a917a97fdb5ba3f19464402fd351b8ac629f2a44968e",
+      "sha256": "8e1ff8d49c9197dcf850a917a97fdb5ba3f19464402fd351b8ac629f2a44968e",
+      "size": 103
+    },
+    "sha256.sum": {
+      "github_digest": "sha256:a1673ca12005052851f1011d2b72559adc38bb10c55dd37789f9a3d559573b41",
+      "sha256": "a1673ca12005052851f1011d2b72559adc38bb10c55dd37789f9a3d559573b41",
+      "size": 475
+    },
+    "source.tar.gz": {
+      "github_digest": "sha256:4a34042af60cec6c511ccf85a81e5ea2f0d117d9a34ef92f8614ed0718172872",
+      "sha256": "4a34042af60cec6c511ccf85a81e5ea2f0d117d9a34ef92f8614ed0718172872",
+      "size": 5695161
+    },
+    "source.tar.gz.sha256": {
+      "github_digest": "sha256:62bcbff63a9045fe71cffadcdb3b250292c986d61c5b63223c2e50313910bea7",
+      "sha256": "62bcbff63a9045fe71cffadcdb3b250292c986d61c5b63223c2e50313910bea7",
+      "size": 81
+    }
+  },
+  "kind": "global",
+  "product_source_sha": "858d5eeb097ce240a211ca498d88533c71a5b3f4",
+  "published_at": "2026-12-14T00:55:06Z",
+  "release_id": 480964265,
+  "release_run_attempt": 1,
+  "release_run_id": 49187865580,
+  "release_url": "https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8",
+  "smoke_profile": "public-workflow-v1",
+  "source_tree_match": true,
+  "source_tree_sha": "858d5eeb097ce240a211ca498d88533c71a5b3f4",
+  "tag": "v0.1.0-pre.8",
+  "verifier_architecture": "x86_64",
+  "verifier_os": "Linux",
+  "verifier_runner": "GitHub Actions 1000075345",
+  "verifier_rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "verifier_sha": "3f9b44cf380da93510b00b2342e0eccb1aa39097",
+  "version": "qzt 0.1.0-pre.8"
+}

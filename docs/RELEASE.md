@@ -1,10 +1,14 @@
 # QZT Release Checklist
 
-## Selected candidate: pre.8 (unpublished)
+## Published preview: pre.8
 
-`0.1.0-pre.8` / `v0.1.0-pre.8` is selected from main
-`5c8783ec94667e5414709d3000f54db80ef64552`; the final source is the exact merge SHA
-of the candidate PR. It is **not published**. pre.8 contains two breaking reader
+`v0.1.0-pre.8` is published from `858d5eeb097ce240a211ca498d88533c71a5b3f4`, the
+exact merge SHA of candidate PR #370. The [published record](releases/v0.1.0-pre.8-published.md)
+keeps the exact-source candidate run and the actual Release URL check apart: all
+four native C4 archive/installer workflows, F1 compatibility, native Windows
+PowerShell (installer and literal README/guide commands) and all 14 assets passed.
+Release run 49187865580 attempt 1 passed the protected `release` environment.
+README install paths point to published pre.8. pre.8 contains two breaking reader
 changes that alter which inputs are accepted: `footer_checksum()` and the QZI
 source binding cover only the Footer Payload range (#367), so QZI sidecars for
 containers with bytes between the Footer Payload and the Trailer do not bind
@@ -12,11 +16,10 @@ across pre.7 and pre.8; and the declared Footer Payload size is capped by
 `ResourceLimits::max_index_block_size` (default 64 MiB, #368). qzt-written
 containers are unaffected by both. The [candidate notes](releases/v0.1.0-pre.8-candidate.md)
 list the 5 PRs since pre.7, migration and the acceptance gate: the unchanged
-read-only `release-candidate.yml` dispatched with the exact merge SHA. Tag,
-Release and crates.io publication stay separate decisions. README install paths
-remain on published pre.7.
+read-only `release-candidate.yml` dispatched with the exact merge SHA. There is
+no crates.io publication.
 
-## Published preview: pre.7
+## Earlier published preview: pre.7
 
 `v0.1.0-pre.7` is published from `6cd31d2926f8b84f8ff34746272643c95f402733`, the
 exact merge SHA of candidate PR #363. The [published record](releases/v0.1.0-pre.7-published.md)
@@ -24,7 +27,7 @@ keeps the exact-source candidate run and the actual Release URL check apart: all
 four native C4 archive/installer workflows, F1 compatibility, native Windows
 PowerShell (installer and literal README/guide commands) and all 14 assets passed.
 Release run 49126876118 attempt 1 passed the protected `release` environment.
-README install paths point to published pre.7. pre.7 contains six breaking library
+pre.7 contains six breaking library
 changes from #344 (PR #345): four compile-time API changes (including the new
 `ReleaseBenchmarkOptions::index_build_limits` field), default index-construction
 limits that can reject inputs pre.6 accepted, and rejection of n-gram width 0 by
