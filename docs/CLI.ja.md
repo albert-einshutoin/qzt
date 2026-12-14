@@ -1,10 +1,10 @@
-# qzt CLI リファレンス (公開pre.7・QZT形式v0.1)
+# qzt CLI リファレンス (公開pre.8・QZT形式v0.1)
 
-このページはcontextを含む公開 `v0.1.0-pre.7` CLIと自動化向け契約を説明します。
+このページはcontextを含む公開 `v0.1.0-pre.8` CLIと自動化向け契約を説明します。
 構築予算の `--max-build-*` はpre.7で公開されました。pre.6以前の公開binaryには
 存在しません。
-product sourceは `6cd31d2926f8b84f8ff34746272643c95f402733` です。
-[実Release検証](releases/v0.1.0-pre.7-published.md)が全4 native targetで成功しました。
+product sourceは `858d5eeb097ce240a211ca498d88533c71a5b3f4` です。
+[実Release検証](releases/v0.1.0-pre.8-published.md)が全4 native targetで成功しました。
 [固定version導入手順](../README.ja.md#install)を利用してください。
 `v0.1`はCLI配布versionではなくcontainer形式です。
 掲載例は[例の再現方法](#例の再現方法)のfixtureを使います。
@@ -357,7 +357,7 @@ inspection成功でも全一致箇所にpostingがあるとは証明できませ
 QZIを作ります。`--index token|ngram`（既定token）、`--ngram <N>`（既定3）、
 `--max-line-bytes <N|NKiB|NMiB|NGiB>`（既定16 MiB、LFと直前のCRを含む）、
 必須`-o, --output`。行上限超過はkey生成前に拒否します。
-pre.7では上の5つの`--max-build-*`も同じ既定値で使えます。
+pre.7とpre.8では上の5つの`--max-build-*`も同じ既定値で使えます。
 不正値は副作用前のexit `2`、構築超過/overflowはexit `1`。
 超過時は入力QZTと既存出力QZIを保持し、新規完成QZIを残しません。
 予算内なら既存のQZI bytes、source bindingと検索結果契約を維持します。
