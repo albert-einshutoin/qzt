@@ -1803,9 +1803,9 @@ fn read_varuint(bytes: &[u8], cursor: &mut usize) -> Result<u64> {
             .checked_shl(shift)
             .ok_or(QztError::ContainerCorrupt)?;
         if byte & 0x80 == 0 {
-            let mut canonical = Vec::new();
-            write_varuint(value, &mut canonical);
-            if canonical.len() != *cursor - start {
+            // Overflow is rejected above, so the encoding is the shortest one
+            // unless a multi-byte encoding ends in a zero group.
+            if *cursor - start > 1 && byte == 0 {
                 return Err(QztError::ContainerCorrupt);
             }
             return Ok(value);
@@ -2869,5 +2869,22 @@ mod manifest_tests {
         assert!(QziSidecar::open(&container, &sidecar).is_ok());
         assert!(QziFileSidecar::open_read_at(sidecar.as_slice(), sidecar.len() as u64, &reader)
             .is_ok());
+    }
+}
+
+#[cfg(test)]
+mod varuint_tests {
+    use super::read_varuint;
+    use crate::error::QztError;
+    use crate::varuint_contract::{assert_fixed_cases, assert_matches_oracle};
+
+    #[test]
+    fn read_varuint_fixed_input_classes() {
+        assert_fixed_cases(read_varuint, QztError::ContainerCorrupt);
+    }
+
+    #[test]
+    fn read_varuint_matches_canonical_oracle() {
+        assert_matches_oracle(read_varuint, QztError::ContainerCorrupt);
     }
 }

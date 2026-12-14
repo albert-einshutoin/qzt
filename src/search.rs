@@ -2283,14 +2283,20 @@ fn read_varuint(bytes: &[u8], cursor: &mut usize) -> Result<u64> {
     loop {
         let byte = *bytes.get(*cursor).ok_or(QztError::UnexpectedEof)?;
         *cursor += 1;
+
+        // The tenth group holds only bit 63; any higher payload bit would be
+        // shifted out of the u64 instead of being rejected.
+        if shift == 63 && byte & 0x7f > 1 {
+            return Err(QztError::ContainerCorrupt);
+        }
         value |= u64::from(byte & 0x7f)
             .checked_shl(shift)
             .ok_or(QztError::ContainerCorrupt)?;
 
         if byte & 0x80 == 0 {
-            let mut minimal = Vec::new();
-            write_varuint(value, &mut minimal);
-            if minimal.as_slice() != &bytes[start..*cursor] {
+            // Without overflow, the encoding is the shortest one unless a
+            // multi-byte encoding ends in a zero group (redundant padding).
+            if *cursor - start > 1 && byte == 0 {
                 return Err(QztError::ContainerCorrupt);
             }
             return Ok(value);
@@ -2312,4 +2318,21 @@ pub(crate) struct TokenSpan {
     pub(crate) key: Vec<u8>,
     pub(crate) start: usize,
     pub(crate) end: usize,
+}
+
+#[cfg(test)]
+mod varuint_tests {
+    use super::read_varuint;
+    use crate::error::QztError;
+    use crate::varuint_contract::{assert_fixed_cases, assert_matches_oracle};
+
+    #[test]
+    fn read_varuint_fixed_input_classes() {
+        assert_fixed_cases(read_varuint, QztError::ContainerCorrupt);
+    }
+
+    #[test]
+    fn read_varuint_matches_canonical_oracle() {
+        assert_matches_oracle(read_varuint, QztError::ContainerCorrupt);
+    }
 }
