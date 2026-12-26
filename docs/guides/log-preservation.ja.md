@@ -1,52 +1,66 @@
 # サーバーログを保全し、必要範囲だけ提示する
 
 **所要時間:** 15 minutes（約15分）  
-**前提:** [公開済みpre.5 CLI](../../README.ja.md)、`jq`。
-Linux/systemdと`minisign`は任意です。以下の`qzt-attestation-v1`判定は
-この公開版で利用できます。[CLIリファレンス](../CLI.ja.md)を参照してください。
+**前提:** [pre.5 CLI以降](../../README.ja.md)、Bash または Zsh、`jq`、
+ハードリンクを作れるファイルシステム。Linux/systemdと`minisign`は任意です。
+`qzt-attestation-v1`の判定は[CLIリファレンス](../CLI.ja.md)を参照してください。
 
 この手順が作るのはtamper-evidentな技術記録です。固定後にbyteが変わったかは
 検証できますが、ログ事象の真実性を確定するものでも法的助言でもありません。
 
 ## 1. テキストストリームをpackする
 
-まず決定的なsampleで試します。
+専用の非共有ディレクトリを使います。
+各例は `mkdir` で作業場所を確保し、成功時に `ln` で同名の完成ファイルを作ります。
+既存の完成ファイル、リンク、または `.partial` があれば停止します。同時実行で先に
+完成したファイルも上書きしません。中断後に残った `.partial` は内容を確認してください。
+
+まず固定のサンプルで試します。
 
 ```sh
-printf '%s\n' \
-  '2026-07-19T01:00:00Z INFO service=api request_id=req-001 status=200' \
-  '2026-07-19T01:01:00Z WARN service=api request_id=req-002 retry=1' \
-  '2026-07-19T01:02:00Z ERROR service=api request_id=req-003 incident=INC-4242 status=503' \
-  '2026-07-19T01:03:00Z INFO service=api request_id=req-004 status=200' \
-  | qzt pack - -o daily.qzt
+(
+  set -euo pipefail
+  umask 077
+  name="daily.qzt"
+  if [[ -e "$name" || -L "$name" ]]; then
+    echo "Already exists: $name" >&2
+    exit 1
+  fi
+  mkdir "$name.partial" || exit 1
+  partial="$name.partial/$name"
+  trap 'rm -f -- "$partial"; rmdir "$name.partial"' EXIT
+  printf '%s\n' \
+    '2026-07-19T01:00:00Z INFO service=api request_id=req-001 status=200' \
+    '2026-07-19T01:01:00Z WARN service=api request_id=req-002 retry=1' \
+    '2026-07-19T01:02:00Z ERROR service=api request_id=req-003 incident=INC-4242 status=503' \
+    '2026-07-19T01:03:00Z INFO service=api request_id=req-004 status=200' \
+    | qzt pack - -o "$partial" || exit 1
+  ln "$partial" .
+)
 ```
 
-運用ではhostに合う一方を選び、収集権限とretention policyを別途reviewします。Bashまたは
-Zshで実行してください。`pipefail`と`.partial` renameにより、上流collector失敗時に
-validに見えるpartial archiveを公開しません。
+実運用では収集権限と保存方針を事前に確認します。収集が途中で失敗すると
+`pipefail` により不完全なログを完成ファイルとして公開しません。
 
 ```sh
-# Linux
-set -euo pipefail
-umask 077
-archive="logs-$(date +%F).qzt"
-partial="${archive}.partial"
-test ! -e "$archive" && test ! -e "$partial"
-trap 'rm -f -- "$partial"' EXIT
-journalctl --since yesterday | qzt pack - -o "$partial"
-mv -- "$partial" "$archive"
-trap - EXIT
-
-# macOS
-set -euo pipefail
-umask 077
-archive="logs-$(date +%F).qzt"
-partial="${archive}.partial"
-test ! -e "$archive" && test ! -e "$partial"
-trap 'rm -f -- "$partial"' EXIT
-log show --last 1d --style ndjson | qzt pack - -o "$partial"
-mv -- "$partial" "$archive"
-trap - EXIT
+(
+  set -euo pipefail
+  umask 077
+  name="logs-$(date +%F).qzt"
+  if [[ -e "$name" || -L "$name" ]]; then
+    echo "Already exists: $name" >&2
+    exit 1
+  fi
+  mkdir "$name.partial" || exit 1
+  partial="$name.partial/$name"
+  trap 'rm -f -- "$partial"; rmdir "$name.partial"' EXIT
+  case "$(uname -s)" in
+    Linux) journalctl --since yesterday ;;
+    Darwin) log show --last 1d --style ndjson ;;
+    *) echo "Unsupported log collector" >&2; exit 1 ;;
+  esac | qzt pack - -o "$partial" || exit 1
+  ln "$partial" .
+)
 ```
 
 `pack -`はCore streaming profileとfile outputを必要とします。QZTは区切りや
@@ -55,25 +69,30 @@ timestampを追加しないため、固定されるbyteは入力streamそのも�
 ## 2. deep verifyし、決定的attestationを外部へanchorする
 
 ```sh
-set -euo pipefail
-umask 077
-qzt verify daily.qzt --deep --format json
-attestation=daily.attest.json
-partial="${attestation}.partial"
-test ! -e "$attestation" && test ! -e "$partial"
-trap 'rm -f -- "$partial"' EXIT
-qzt attest daily.qzt > "$partial"
-jq -e '
-  .attestation_schema == "qzt-attestation-v1" and
-  .verify.level == "deep" and
-  .verify.checked_chunks == .chunk_count and
-  .verify.compressed_checksum_chunks == .chunk_count and
-  .verify.decoded_chunks == .chunk_count and
-  .verify.decoded_bytes == .original_size and
-  .verify.original_checksum_verified == true
-' "$partial"
-mv -- "$partial" "$attestation"
-trap - EXIT
+(
+  set -euo pipefail
+  umask 077
+  name="daily.attest.json"
+  if [[ -e "$name" || -L "$name" ]]; then
+    echo "Already exists: $name" >&2
+    exit 1
+  fi
+  mkdir "$name.partial" || exit 1
+  partial="$name.partial/$name"
+  trap 'rm -f -- "$partial"; rmdir "$name.partial"' EXIT
+  qzt verify daily.qzt --deep --format json || exit 1
+  qzt attest daily.qzt > "$partial" || exit 1
+  jq -e '
+    .attestation_schema == "qzt-attestation-v1" and
+    .verify.level == "deep" and
+    .verify.checked_chunks == .chunk_count and
+    .verify.compressed_checksum_chunks == .chunk_count and
+    .verify.decoded_chunks == .chunk_count and
+    .verify.decoded_bytes == .original_size and
+    .verify.original_checksum_verified == true
+  ' "$partial" || exit 1
+  ln "$partial" .
+)
 ```
 
 sampleでは次の安定fieldを返します（byte数は入力により変わります）。
@@ -220,5 +239,5 @@ qzt range daily.qzt --bytes "${offset}:$((offset + length))"
   非共有の専用directory、`umask 077`、最小権限ACL、dataに合うstorage/transport
   encryptionを使います。
 
-全コマンドは上記の開発版buildを対象に確認しています。
+過去の CLI 検証条件と結果は次の記録にあります。
 [tutorial validation record](tutorial-validation.md)を参照してください。

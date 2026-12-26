@@ -480,17 +480,19 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
 
     let result: CliResult<()> = (|| {
         let output_path = Path::new(&output_path);
-        if !stdin_input {
-            check_output_collision(output_path, &[Path::new(&input_path)])?;
-        }
+        let paths = [Path::new(&input_path)];
+        let inputs = if stdin_input {
+            Inputs::Stdin
+        } else {
+            Inputs::Files(&paths)
+        };
+        check_output_collision(output_path, inputs)?;
         if profile == "core" && !dense_line_index {
             let mut input: Box<dyn Read> = if stdin_input {
                 Box::new(std::io::stdin().lock())
             } else {
                 Box::new(std::fs::File::open(&input_path)?)
             };
-            let input_file = Path::new(&input_path);
-            let inputs: &[&Path] = if stdin_input { &[] } else { &[input_file] };
             write_atomically(output_path, inputs, true, |output| {
                 let mut writer = QztFileWriter::new(output, options)?;
                 let mut buffer = vec![0_u8; 64 * 1024];
@@ -511,7 +513,7 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
                 .profile(&profile)
                 .dense_line_index(dense_line_index)
                 .pack(&input)?;
-            write_container_atomically(output_path, &[Path::new(&input_path)], &container)?;
+            write_container_atomically(output_path, &paths, &container)?;
         }
         Ok(())
     })();
@@ -713,7 +715,7 @@ fn pack_docs(args: PackDocsArgs) -> CliResult<()> {
         .iter()
         .map(std::path::PathBuf::as_path)
         .collect();
-    check_output_collision(Path::new(&args.output_path), &input_refs)?;
+    check_output_collision(Path::new(&args.output_path), Inputs::Files(&input_refs))?;
     let (input, spans) = load_pack_docs_input(&args)?;
     let PackDocsArgs {
         output_path,
@@ -768,13 +770,39 @@ fn write_container_atomically(
     inputs: &[&Path],
     container: &[u8],
 ) -> CliResult<()> {
-    write_atomically(output_path, inputs, false, |file| {
+    write_atomically(output_path, Inputs::Files(inputs), false, |file| {
         file.write_all(container)?;
         Ok(())
     })
 }
 
-fn check_output_collision(output_path: &Path, inputs: &[&Path]) -> CliResult<()> {
+#[derive(Clone, Copy)]
+enum Inputs<'a> {
+    Files(&'a [&'a Path]),
+    Stdin,
+}
+
+#[cfg(unix)]
+fn stdin_matches(output: &same_file::Handle) -> std::io::Result<bool> {
+    Ok(same_file::Handle::stdin()? == *output)
+}
+
+#[cfg(windows)]
+fn stdin_matches(output: &same_file::Handle) -> std::io::Result<bool> {
+    // Handle::stdin treats all Windows identity errors as non-matches. Only
+    // pipes and character devices can safely skip the disk identity check.
+    let stdin = winapi_util::HandleRef::stdin();
+    let kind = winapi_util::file::typ(&stdin)?;
+    if kind.is_pipe() || kind.is_char() {
+        return Ok(false);
+    }
+    if !kind.is_disk() {
+        return Err(std::io::Error::other("cannot determine stdin file type"));
+    }
+    Ok(same_file::Handle::from_file(stdin.as_file().try_clone()?)? == *output)
+}
+
+fn check_output_collision(output_path: &Path, inputs: Inputs<'_>) -> CliResult<()> {
     match std::fs::symlink_metadata(output_path) {
         Ok(metadata) => {
             // Replacing a symlink would replace the link itself, which is surprising
@@ -793,16 +821,28 @@ fn check_output_collision(output_path: &Path, inputs: &[&Path]) -> CliResult<()>
                 )
                 .into());
             }
-            for input in inputs {
-                if same_file::is_same_file(input, output_path)? {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!(
-                            "input and output refer to the same file: {}",
-                            input.display()
-                        ),
-                    )
-                    .into());
+            let output = same_file::Handle::from_path(output_path)?;
+            let reject_same_file = |input: &Path| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "input and output refer to the same file: {}",
+                        input.display()
+                    ),
+                )
+            };
+            match inputs {
+                Inputs::Stdin => {
+                    if stdin_matches(&output)? {
+                        return Err(reject_same_file(Path::new("stdin")).into());
+                    }
+                }
+                Inputs::Files(paths) => {
+                    for path in paths {
+                        if same_file::Handle::from_path(path)? == output {
+                            return Err(reject_same_file(path).into());
+                        }
+                    }
                 }
             }
             #[cfg(windows)]
@@ -822,7 +862,7 @@ fn check_output_collision(output_path: &Path, inputs: &[&Path]) -> CliResult<()>
 
 fn write_atomically(
     output_path: &Path,
-    inputs: &[&Path],
+    inputs: Inputs<'_>,
     read_access: bool,
     write: impl FnOnce(&mut std::fs::File) -> CliResult<()>,
 ) -> CliResult<()> {
@@ -1003,127 +1043,6 @@ fn fail_at(stage: AtomicStage) -> std::io::Result<()> {
     }
 }
 
-#[cfg(test)]
-mod atomic_output_tests {
-    use super::*;
-
-    fn attempt(
-        stage: Option<AtomicStage>,
-        output_exists: bool,
-    ) -> (CliError, Vec<u8>, Vec<u8>, Vec<std::path::PathBuf>) {
-        let root = tempfile::tempdir().unwrap();
-        let input = root.path().join("input.txt");
-        let output = root.path().join("output.txt");
-        std::fs::write(&input, b"input original").unwrap();
-        if output_exists {
-            std::fs::write(&output, b"old output").unwrap();
-        }
-        FAIL_STAGE.with(|slot| slot.set(stage));
-        let error = write_atomically(&output, &[&input], false, |file| {
-            file.write_all(b"new output")?;
-            if stage.is_none() || stage == Some(AtomicStage::Cleanup) {
-                return Err(std::io::Error::other("injected write failure").into());
-            }
-            Ok(())
-        })
-        .unwrap_err();
-        FAIL_STAGE.with(|slot| slot.set(None));
-        let output_bytes = std::fs::read(&output).unwrap_or_default();
-        let input_bytes = std::fs::read(&input).unwrap();
-        let leftovers = std::fs::read_dir(root.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| {
-                path.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .contains("qzt-tmp")
-            })
-            .collect();
-        (error, input_bytes, output_bytes, leftovers)
-    }
-
-    #[test]
-    fn failures_before_replacement_preserve_old_and_new_destinations() {
-        for stage in [
-            None,
-            Some(AtomicStage::Flush),
-            Some(AtomicStage::FileSync),
-            Some(AtomicStage::Replace),
-        ] {
-            for output_exists in [false, true] {
-                let (error, input, output, leftovers) = attempt(stage, output_exists);
-                assert!(error.to_string().contains("injected"));
-                assert_eq!(input, b"input original");
-                assert_eq!(
-                    output,
-                    if output_exists {
-                        &b"old output"[..]
-                    } else {
-                        &b""[..]
-                    }
-                );
-                assert!(
-                    leftovers.is_empty(),
-                    "temporary output remained after {stage:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn post_replace_sync_failure_reports_replacement_and_keeps_new_content() {
-        let (error, input, output, leftovers) = attempt(Some(AtomicStage::DirectorySync), true);
-        assert!(matches!(error, CliError::DurabilityUnconfirmed(_)));
-        assert!(error.to_string().contains("output replaced"));
-        assert_eq!(input, b"input original");
-        assert_eq!(output, b"new output");
-        assert_eq!(leftovers, [] as [std::path::PathBuf; 0]);
-    }
-
-    #[test]
-    fn cleanup_failure_keeps_primary_error_and_names_remaining_file() {
-        let (error, input, output, leftovers) = attempt(Some(AtomicStage::Cleanup), true);
-        let message = error.to_string();
-        assert!(message.contains("injected write failure"), "{message}");
-        assert!(
-            message.contains("failed to remove temporary output"),
-            "{message}"
-        );
-        assert_eq!(input, b"input original");
-        assert_eq!(output, b"old output");
-        assert_eq!(leftovers.len(), 1);
-        assert!(message.contains(&leftovers[0].display().to_string()));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn readonly_output_is_rejected_before_temp_creation() {
-        let root = tempfile::tempdir().unwrap();
-        let input = root.path().join("input.txt");
-        let output = root.path().join("output.txt");
-        std::fs::write(&input, b"input original").unwrap();
-        std::fs::write(&output, b"old output").unwrap();
-        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&output, permissions).unwrap();
-        FAIL_STAGE.with(|slot| slot.set(Some(AtomicStage::TempCreate)));
-        let error = write_atomically(&output, &[&input], false, |_| {
-            panic!("readonly output must be rejected before writing")
-        })
-        .unwrap_err();
-        FAIL_STAGE.with(|slot| slot.set(None));
-        assert!(error.to_string().contains("read-only"), "{error}");
-        assert_eq!(std::fs::read(&input).unwrap(), b"input original");
-        assert_eq!(std::fs::read(&output).unwrap(), b"old output");
-        assert!(std::fs::metadata(&output).unwrap().permissions().readonly());
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
-        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
-        permissions.set_readonly(false);
-        std::fs::set_permissions(&output, permissions).unwrap();
-    }
-}
-
 /// Output format requested by the caller of `qzt info`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InfoFormat {
@@ -1287,16 +1206,21 @@ fn run_export(mut args: impl Iterator<Item = String>) -> ExitCode {
 
     let result: CliResult<()> = (|| {
         if let Some(output_path) = &output_path {
-            check_output_collision(Path::new(output_path), &[Path::new(&path)])?;
+            check_output_collision(Path::new(output_path), Inputs::Files(&[Path::new(&path)]))?;
         }
         let reader = QztFileReader::open_path(&path)?;
         if let Some(output_path) = &output_path {
-            write_atomically(Path::new(output_path), &[Path::new(&path)], false, |file| {
-                let mut writer = std::io::BufWriter::new(file);
-                reader.export_to(&mut writer)?;
-                writer.flush()?;
-                Ok(())
-            })?;
+            write_atomically(
+                Path::new(output_path),
+                Inputs::Files(&[Path::new(&path)]),
+                false,
+                |file| {
+                    let mut writer = std::io::BufWriter::new(file);
+                    reader.export_to(&mut writer)?;
+                    writer.flush()?;
+                    Ok(())
+                },
+            )?;
         } else {
             let stdout = std::io::stdout();
             let mut writer = std::io::BufWriter::new(stdout.lock());
@@ -1929,7 +1853,7 @@ fn run_doc(mut args: impl Iterator<Item = String>) -> ExitCode {
 
     let result: CliResult<Vec<u8>> = (|| {
         if let Some(output_path) = &output_path {
-            check_output_collision(Path::new(output_path), &[Path::new(&path)])?;
+            check_output_collision(Path::new(output_path), Inputs::Files(&[Path::new(&path)]))?;
         }
         let reader = QztFileReader::open_path(&path)?;
         let bytes = if no_verify {
@@ -2268,7 +2192,7 @@ fn run_sidecar_rebuild(mut args: impl Iterator<Item = String>) -> ExitCode {
         SidecarIndexKind::Token
     };
     let result: CliResult<()> = (|| {
-        check_output_collision(Path::new(&output_path), &[Path::new(&path)])?;
+        check_output_collision(Path::new(&output_path), Inputs::Files(&[Path::new(&path)]))?;
         let reader = QztFileReader::open_path(&path)?;
         let sidecar = build_search_sidecar_from_file_with_options(
             &reader,
@@ -2464,4 +2388,125 @@ fn write_stdout_with(write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>) 
 fn command_failed(command: &str, error: &CliError) -> ExitCode {
     eprintln!("qzt {command}: {error}");
     ExitCode::from(1)
+}
+
+#[cfg(test)]
+mod atomic_output_tests {
+    use super::*;
+
+    fn attempt(
+        stage: Option<AtomicStage>,
+        output_exists: bool,
+    ) -> (CliError, Vec<u8>, Vec<u8>, Vec<std::path::PathBuf>) {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input.txt");
+        let output = root.path().join("output.txt");
+        std::fs::write(&input, b"input original").unwrap();
+        if output_exists {
+            std::fs::write(&output, b"old output").unwrap();
+        }
+        FAIL_STAGE.with(|slot| slot.set(stage));
+        let error = write_atomically(&output, Inputs::Files(&[&input]), false, |file| {
+            file.write_all(b"new output")?;
+            if stage.is_none() || stage == Some(AtomicStage::Cleanup) {
+                return Err(std::io::Error::other("injected write failure").into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        FAIL_STAGE.with(|slot| slot.set(None));
+        let output_bytes = std::fs::read(&output).unwrap_or_default();
+        let input_bytes = std::fs::read(&input).unwrap();
+        let leftovers = std::fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains("qzt-tmp")
+            })
+            .collect();
+        (error, input_bytes, output_bytes, leftovers)
+    }
+
+    #[test]
+    fn failures_before_replacement_preserve_old_and_new_destinations() {
+        for stage in [
+            None,
+            Some(AtomicStage::Flush),
+            Some(AtomicStage::FileSync),
+            Some(AtomicStage::Replace),
+        ] {
+            for output_exists in [false, true] {
+                let (error, input, output, leftovers) = attempt(stage, output_exists);
+                assert!(error.to_string().contains("injected"));
+                assert_eq!(input, b"input original");
+                assert_eq!(
+                    output,
+                    if output_exists {
+                        &b"old output"[..]
+                    } else {
+                        &b""[..]
+                    }
+                );
+                assert!(
+                    leftovers.is_empty(),
+                    "temporary output remained after {stage:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn post_replace_sync_failure_reports_replacement_and_keeps_new_content() {
+        let (error, input, output, leftovers) = attempt(Some(AtomicStage::DirectorySync), true);
+        assert!(matches!(error, CliError::DurabilityUnconfirmed(_)));
+        assert!(error.to_string().contains("output replaced"));
+        assert_eq!(input, b"input original");
+        assert_eq!(output, b"new output");
+        assert_eq!(leftovers, [] as [std::path::PathBuf; 0]);
+    }
+
+    #[test]
+    fn cleanup_failure_keeps_primary_error_and_names_remaining_file() {
+        let (error, input, output, leftovers) = attempt(Some(AtomicStage::Cleanup), true);
+        let message = error.to_string();
+        assert!(message.contains("injected write failure"), "{message}");
+        assert!(
+            message.contains("failed to remove temporary output"),
+            "{message}"
+        );
+        assert_eq!(input, b"input original");
+        assert_eq!(output, b"old output");
+        assert_eq!(leftovers.len(), 1);
+        assert!(message.contains(&leftovers[0].display().to_string()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn readonly_output_is_rejected_before_temp_creation() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input.txt");
+        let output = root.path().join("output.txt");
+        std::fs::write(&input, b"input original").unwrap();
+        std::fs::write(&output, b"old output").unwrap();
+        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&output, permissions).unwrap();
+        FAIL_STAGE.with(|slot| slot.set(Some(AtomicStage::TempCreate)));
+        let error = write_atomically(&output, Inputs::Files(&[&input]), false, |_| {
+            panic!("readonly output must be rejected before writing")
+        })
+        .unwrap_err();
+        FAIL_STAGE.with(|slot| slot.set(None));
+        assert!(error.to_string().contains("read-only"), "{error}");
+        assert_eq!(std::fs::read(&input).unwrap(), b"input original");
+        assert_eq!(std::fs::read(&output).unwrap(), b"old output");
+        assert!(std::fs::metadata(&output).unwrap().permissions().readonly());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&output, permissions).unwrap();
+    }
 }

@@ -120,10 +120,86 @@ fn every_tutorial_declares_prerequisites_validation_and_limitations() {
 }
 
 #[test]
+#[cfg(unix)]
+fn log_guide_preserves_existing_outputs_and_aborts_failed_collection() {
+    // Exercise the published snippets with deterministic collectors, never host logs.
+    let setup = r#"
+        qzt() { "$QZT" "$@"; }
+        date() { echo 2000-01-01; }
+        uname() { echo "$HOST_OS"; }
+        journalctl() {
+            if [[ "$COLLECT_STATUS" == race ]]; then
+                echo first > logs-2000-01-01.qzt
+                echo second
+            else
+                echo sample
+                return "$COLLECT_STATUS"
+            fi
+        }
+        log() { journalctl; }
+    "#;
+    for (name, guide) in &GUIDES[..2] {
+        let mut blocks = guide
+            .split("```sh\n")
+            .skip(1)
+            .map(|block| block.split_once("```").expect("closed code block").0);
+        let sample = blocks.next().unwrap();
+        let collect = blocks.next().unwrap();
+        let attest = blocks.next().unwrap();
+        for os in ["Linux", "Darwin"] {
+            let shell = if cfg!(target_os = "macos") && os == "Darwin" {
+                "/bin/zsh"
+            } else {
+                "bash"
+            };
+            let temp = TutorialTempDir::new();
+            let root = temp.path();
+            let run = |block: &str, collector_status: &str| {
+                Command::new(shell)
+                    .current_dir(root)
+                    .env("QZT", env!("CARGO_BIN_EXE_qzt"))
+                    .env("HOST_OS", os)
+                    .env("COLLECT_STATUS", collector_status)
+                    .args(["-fc", &format!("{setup}\n{block}")])
+                    .output()
+                    .unwrap()
+            };
+            let archive = "logs-2000-01-01.qzt";
+            assert!(!run(collect, "1").status.success());
+            assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+            // Another producer publishes after the initial existence check.
+            assert!(!run(collect, "race").status.success());
+            assert_eq!(fs::read(root.join(archive)).unwrap(), b"first\n");
+            fs::remove_file(root.join(archive)).unwrap();
+            for (block, file) in [
+                (collect, archive),
+                (sample, "daily.qzt"),
+                (attest, "daily.attest.json"),
+            ] {
+                if file == "daily.attest.json" {
+                    assert!(run(sample, "0").status.success());
+                }
+                for suffix in [".partial", ""] {
+                    let protected = root.join(format!("{file}{suffix}"));
+                    fs::write(&protected, b"existing").unwrap();
+                    let result = run(block, "0");
+                    assert!(!result.status.success(), "{name} {os} {protected:?}");
+                    assert_eq!(fs::read(&protected).unwrap(), b"existing");
+                    fs::remove_file(protected).unwrap();
+                }
+            }
+            let result = run(collect, "0");
+            assert!(result.status.success(), "{name} {os} {result:?}");
+            assert_eq!(qzt(root, &["export", archive], None).stdout, b"sample\n");
+        }
+    }
+}
+
+#[test]
 fn tutorials_close_the_three_real_product_journeys() {
     let logs = GUIDES[0].1;
     for required in [
-        "qzt pack - -o daily.qzt",
+        r#"qzt pack - -o "$partial""#,
         "qzt attest daily.qzt > \"$partial\"",
         "qzt verify daily.qzt --deep --format json",
         "qzt search daily.qzt",
@@ -132,15 +208,15 @@ fn tutorials_close_the_three_real_product_journeys() {
         "log show --last 1d",
         "set -euo pipefail",
         "umask 077",
-        "test ! -e \"$archive\" && test ! -e \"$partial\"",
-        "test ! -e \"$attestation\" && test ! -e \"$partial\"",
+        r#"mkdir "$name.partial" || exit 1"#,
+        r#"ln "$partial" ."#,
         ".capped == false",
         ".incomplete_reason == null",
     ] {
         assert!(logs.contains(required), "log guide is missing {required}");
     }
     assert!(
-        logs.contains("```sh\nset -euo pipefail\numask 077\nqzt verify daily.qzt"),
+        logs.contains("qzt verify daily.qzt --deep --format json || exit 1"),
         "the standalone attestation publication block must fail closed"
     );
     assert!(

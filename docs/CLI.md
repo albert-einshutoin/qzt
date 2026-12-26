@@ -92,11 +92,16 @@ stdout is the deliberate `verify --format json` exception described above.
 ### File output safety
 
 `pack`, `pack-docs`, `export`, `doc`, and `sidecar-rebuild` reject an output that
-is the same file as any input, before writing. The check follows input links and
-compares filesystem identity (device/inode on Unix; volume/file ID on Windows),
+is the same file as any named input, before writing. The check follows input
+links and compares filesystem identity (device/inode on Unix, volume/file ID on Windows),
 so relative and absolute names, hard links, and case aliases on a
 case-insensitive filesystem are covered. An output path that is a symlink,
 including a dangling symlink, is rejected even when it points elsewhere.
+
+**Published pre.8 can overwrite a redirected input file.** When running
+`qzt pack - -o archive.qzt < input.log`, always choose a separate output.
+The development version also checks regular files redirected directly to
+stdin, including hard links. Neither version can identify a file behind a pipe.
 
 These commands create a new temporary file in the output directory, preserve
 an existing output file's mode and access ACL, complete writing and validation,
