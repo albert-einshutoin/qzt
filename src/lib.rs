@@ -49,7 +49,7 @@ pub use benchmark::{
 };
 pub use chunker::ChunkerOptions;
 pub use corpus::{CorpusKind, ValidationCorpusOptions, generate_validation_corpus};
-pub use error::{QztError, Result};
+pub use error::{QztError, Result, SearchError};
 pub use io::ReadAt;
 pub use limits::ResourceLimits;
 pub use reader::{
@@ -64,7 +64,7 @@ pub use search::{
 };
 pub use sidecar::{
     QziFileSidecar, QziSidecar, SidecarBuildOptions, SidecarIndexKind, SidecarLimits,
-    build_search_sidecar, build_search_sidecar_from_file,
+    build_search_sidecar, build_search_sidecar_from_file, build_search_sidecar_from_file_detailed,
     build_search_sidecar_from_file_with_options,
 };
 #[doc(hidden)]
