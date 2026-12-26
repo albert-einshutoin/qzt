@@ -1043,127 +1043,6 @@ fn fail_at(stage: AtomicStage) -> std::io::Result<()> {
     }
 }
 
-#[cfg(test)]
-mod atomic_output_tests {
-    use super::*;
-
-    fn attempt(
-        stage: Option<AtomicStage>,
-        output_exists: bool,
-    ) -> (CliError, Vec<u8>, Vec<u8>, Vec<std::path::PathBuf>) {
-        let root = tempfile::tempdir().unwrap();
-        let input = root.path().join("input.txt");
-        let output = root.path().join("output.txt");
-        std::fs::write(&input, b"input original").unwrap();
-        if output_exists {
-            std::fs::write(&output, b"old output").unwrap();
-        }
-        FAIL_STAGE.with(|slot| slot.set(stage));
-        let error = write_atomically(&output, Inputs::Files(&[&input]), false, |file| {
-            file.write_all(b"new output")?;
-            if stage.is_none() || stage == Some(AtomicStage::Cleanup) {
-                return Err(std::io::Error::other("injected write failure").into());
-            }
-            Ok(())
-        })
-        .unwrap_err();
-        FAIL_STAGE.with(|slot| slot.set(None));
-        let output_bytes = std::fs::read(&output).unwrap_or_default();
-        let input_bytes = std::fs::read(&input).unwrap();
-        let leftovers = std::fs::read_dir(root.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| {
-                path.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .contains("qzt-tmp")
-            })
-            .collect();
-        (error, input_bytes, output_bytes, leftovers)
-    }
-
-    #[test]
-    fn failures_before_replacement_preserve_old_and_new_destinations() {
-        for stage in [
-            None,
-            Some(AtomicStage::Flush),
-            Some(AtomicStage::FileSync),
-            Some(AtomicStage::Replace),
-        ] {
-            for output_exists in [false, true] {
-                let (error, input, output, leftovers) = attempt(stage, output_exists);
-                assert!(error.to_string().contains("injected"));
-                assert_eq!(input, b"input original");
-                assert_eq!(
-                    output,
-                    if output_exists {
-                        &b"old output"[..]
-                    } else {
-                        &b""[..]
-                    }
-                );
-                assert!(
-                    leftovers.is_empty(),
-                    "temporary output remained after {stage:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn post_replace_sync_failure_reports_replacement_and_keeps_new_content() {
-        let (error, input, output, leftovers) = attempt(Some(AtomicStage::DirectorySync), true);
-        assert!(matches!(error, CliError::DurabilityUnconfirmed(_)));
-        assert!(error.to_string().contains("output replaced"));
-        assert_eq!(input, b"input original");
-        assert_eq!(output, b"new output");
-        assert_eq!(leftovers, [] as [std::path::PathBuf; 0]);
-    }
-
-    #[test]
-    fn cleanup_failure_keeps_primary_error_and_names_remaining_file() {
-        let (error, input, output, leftovers) = attempt(Some(AtomicStage::Cleanup), true);
-        let message = error.to_string();
-        assert!(message.contains("injected write failure"), "{message}");
-        assert!(
-            message.contains("failed to remove temporary output"),
-            "{message}"
-        );
-        assert_eq!(input, b"input original");
-        assert_eq!(output, b"old output");
-        assert_eq!(leftovers.len(), 1);
-        assert!(message.contains(&leftovers[0].display().to_string()));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn readonly_output_is_rejected_before_temp_creation() {
-        let root = tempfile::tempdir().unwrap();
-        let input = root.path().join("input.txt");
-        let output = root.path().join("output.txt");
-        std::fs::write(&input, b"input original").unwrap();
-        std::fs::write(&output, b"old output").unwrap();
-        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&output, permissions).unwrap();
-        FAIL_STAGE.with(|slot| slot.set(Some(AtomicStage::TempCreate)));
-        let error = write_atomically(&output, Inputs::Files(&[&input]), false, |_| {
-            panic!("readonly output must be rejected before writing")
-        })
-        .unwrap_err();
-        FAIL_STAGE.with(|slot| slot.set(None));
-        assert!(error.to_string().contains("read-only"), "{error}");
-        assert_eq!(std::fs::read(&input).unwrap(), b"input original");
-        assert_eq!(std::fs::read(&output).unwrap(), b"old output");
-        assert!(std::fs::metadata(&output).unwrap().permissions().readonly());
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
-        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
-        permissions.set_readonly(false);
-        std::fs::set_permissions(&output, permissions).unwrap();
-    }
-}
-
 /// Output format requested by the caller of `qzt info`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InfoFormat {
@@ -2509,4 +2388,125 @@ fn write_stdout_with(write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>) 
 fn command_failed(command: &str, error: &CliError) -> ExitCode {
     eprintln!("qzt {command}: {error}");
     ExitCode::from(1)
+}
+
+#[cfg(test)]
+mod atomic_output_tests {
+    use super::*;
+
+    fn attempt(
+        stage: Option<AtomicStage>,
+        output_exists: bool,
+    ) -> (CliError, Vec<u8>, Vec<u8>, Vec<std::path::PathBuf>) {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input.txt");
+        let output = root.path().join("output.txt");
+        std::fs::write(&input, b"input original").unwrap();
+        if output_exists {
+            std::fs::write(&output, b"old output").unwrap();
+        }
+        FAIL_STAGE.with(|slot| slot.set(stage));
+        let error = write_atomically(&output, Inputs::Files(&[&input]), false, |file| {
+            file.write_all(b"new output")?;
+            if stage.is_none() || stage == Some(AtomicStage::Cleanup) {
+                return Err(std::io::Error::other("injected write failure").into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        FAIL_STAGE.with(|slot| slot.set(None));
+        let output_bytes = std::fs::read(&output).unwrap_or_default();
+        let input_bytes = std::fs::read(&input).unwrap();
+        let leftovers = std::fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains("qzt-tmp")
+            })
+            .collect();
+        (error, input_bytes, output_bytes, leftovers)
+    }
+
+    #[test]
+    fn failures_before_replacement_preserve_old_and_new_destinations() {
+        for stage in [
+            None,
+            Some(AtomicStage::Flush),
+            Some(AtomicStage::FileSync),
+            Some(AtomicStage::Replace),
+        ] {
+            for output_exists in [false, true] {
+                let (error, input, output, leftovers) = attempt(stage, output_exists);
+                assert!(error.to_string().contains("injected"));
+                assert_eq!(input, b"input original");
+                assert_eq!(
+                    output,
+                    if output_exists {
+                        &b"old output"[..]
+                    } else {
+                        &b""[..]
+                    }
+                );
+                assert!(
+                    leftovers.is_empty(),
+                    "temporary output remained after {stage:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn post_replace_sync_failure_reports_replacement_and_keeps_new_content() {
+        let (error, input, output, leftovers) = attempt(Some(AtomicStage::DirectorySync), true);
+        assert!(matches!(error, CliError::DurabilityUnconfirmed(_)));
+        assert!(error.to_string().contains("output replaced"));
+        assert_eq!(input, b"input original");
+        assert_eq!(output, b"new output");
+        assert_eq!(leftovers, [] as [std::path::PathBuf; 0]);
+    }
+
+    #[test]
+    fn cleanup_failure_keeps_primary_error_and_names_remaining_file() {
+        let (error, input, output, leftovers) = attempt(Some(AtomicStage::Cleanup), true);
+        let message = error.to_string();
+        assert!(message.contains("injected write failure"), "{message}");
+        assert!(
+            message.contains("failed to remove temporary output"),
+            "{message}"
+        );
+        assert_eq!(input, b"input original");
+        assert_eq!(output, b"old output");
+        assert_eq!(leftovers.len(), 1);
+        assert!(message.contains(&leftovers[0].display().to_string()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn readonly_output_is_rejected_before_temp_creation() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input.txt");
+        let output = root.path().join("output.txt");
+        std::fs::write(&input, b"input original").unwrap();
+        std::fs::write(&output, b"old output").unwrap();
+        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&output, permissions).unwrap();
+        FAIL_STAGE.with(|slot| slot.set(Some(AtomicStage::TempCreate)));
+        let error = write_atomically(&output, Inputs::Files(&[&input]), false, |_| {
+            panic!("readonly output must be rejected before writing")
+        })
+        .unwrap_err();
+        FAIL_STAGE.with(|slot| slot.set(None));
+        assert!(error.to_string().contains("read-only"), "{error}");
+        assert_eq!(std::fs::read(&input).unwrap(), b"input original");
+        assert_eq!(std::fs::read(&output).unwrap(), b"old output");
+        assert!(std::fs::metadata(&output).unwrap().permissions().readonly());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&output, permissions).unwrap();
+    }
 }
