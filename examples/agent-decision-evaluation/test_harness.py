@@ -33,6 +33,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(h.search_state(base), "coverage_unknown")
         for extra in [{"capped": True, "stop_reason": "max_search_results"},
                       {"index_complete_declared": False},
+                      {"incomplete_reason": "query_crosses_line_boundary"},
                       {"incomplete_reason": "query_shorter_than_ngram_n"}]:
             self.assertEqual(h.search_state(dict(base, **extra)), "partial_unknown")
         for extra in [{"incomplete_reason": "new_unknown"}, {"capped": True},

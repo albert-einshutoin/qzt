@@ -167,6 +167,11 @@ class PublicHistoryEvidence(unittest.TestCase):
         command_records = json.loads((run_dir / "commands.json").read_text())
         qzt_sha = hashlib.sha256((run_dir / "evidence.qzt").read_bytes()).hexdigest()
         self.assertTrue(all(qzt_sha in record["input_sha256"].values() for record in command_records))
+        footer = report["questions"][0]["searches"][0]["raw_metadata"]["source_footer_checksum"]
+        contexts = [r["command"] for r in command_records if r["command"][1] == "context"]
+        self.assertTrue(contexts)
+        for command in contexts:
+            self.assertEqual(command[command.index("--expect-footer-checksum") + 1], footer)
         evaluation_path = self.workspace / "evaluation-report.json"
         evaluation = subprocess.run([sys.executable, str(BASE / "evaluate.py"), "--report", str(run_dir / "report.json"),
                                      "--manifest", str(run_dir / "manifest.json"), "--evaluation", str(BASE / "evaluation.json"),
@@ -275,9 +280,15 @@ class PublicHistoryEvidence(unittest.TestCase):
                     "term_lookups": 1, "posting_bytes_read": 0, "candidate_granules": 0,
                     "candidate_chunks": 0, "decoded_bytes": 0, "physical_decoded_bytes": 0,
                     "physical_decoded_chunks": 0, "verified_matches": 0, "query_time_ms": 0.1},
+                 "token_keys": [], "ignored_non_ascii": False, "source_footer_checksum": "a" * 64,
                  "capped": False, "stop_reason": None,
                  "index_complete_declared": True, "index_coverage_verified": False, "incomplete_reason": None}
         self.assertIsNone(module.search_status(valid, "query"))
+        crossed = dict(valid, incomplete_reason="query_crosses_line_boundary")
+        self.assertEqual(module.search_status(crossed, "query")["kind"], "partial_unknown")
+        for fields in [{"token_keys": ["x"]}, {"ignored_non_ascii": True}, {"source_footer_checksum": "abc"}]:
+            with self.assertRaises(RuntimeError):
+                module.search_status(dict(valid, **fields), "query")
         capped = copy.deepcopy(valid); capped["capped"] = True; capped["stop_reason"] = "max_search_results"
         self.assertEqual(module.search_status(capped, "query")["kind"], "partial_unknown")
         incomplete = copy.deepcopy(valid); incomplete["incomplete_reason"] = "query_shorter_than_ngram_n"
@@ -300,6 +311,9 @@ class PublicHistoryEvidence(unittest.TestCase):
         self.assertTrue(original["verified_documents"])
 
         mutations = {}
+        mixed = copy.deepcopy(original)
+        mixed["questions"][0]["searches"][0]["raw_metadata"]["source_footer_checksum"] = "0" * 64
+        mutations["mixed-sources"] = mixed
         missing_search = copy.deepcopy(original)
         missing_search["questions"][0]["searches"].pop()
         mutations["missing-search"] = missing_search

@@ -225,6 +225,33 @@ Document Index entryを一覧します。Indexなしは終了`1`。JSONは
 
 検証済み原文UTF-8を検索します。
 
+**pre.8以降の開発版での変更**　次の検索診断とContextの照合機能は、公開済みの
+pre.8には含まれません。
+
+- 日本語や英語との混在文字列をそのまま検索する場合は、まず
+  `qzt search evidence.qzt '障害' --index ngram --ngram 2 --format json`
+  を試してください。幅はUnicodeスカラー値の個数です。各行の末尾のLFも検索できます。
+  LFの後にも文字が続く検索は未対応で、結果は0件になり、
+  `incomplete_reason="query_crosses_line_boundary"` を返します。
+  `capped=false` でも原文に存在しないとは判断できません。
+- 検索結果の `source_footer_checksum` は16進64桁です。座標とともに
+  `context --expect-footer-checksum` に渡すと、原本を照合できます。
+- token検索の対象はASCII英数字と `_`、`-` です。JSONの `token_keys` には検索に必要な
+  キーを、索引にないものも含めて小文字化・重複除去し、昇順で出します。ngramでは空配列です。
+  token検索で非ASCII文字を除外すると `ignored_non_ascii=true` になり、stderrに警告します。
+  `障害 RuntimeError` の検索で一致を確認するのは `runtimeerror` だけです。
+- `--sidecar` 使用時はQZIの方式と幅を使います。明示した `--index` や `--ngram` が矛盾する場合、
+  tokenに幅を指定した場合、構築専用の `--max-line-bytes` や `--max-build-*` を併用した場合は
+  終了コード `2` です。sidecarなしで `--ngram` を指定する場合は `--index ngram` が必要です。
+- `search --format json` が名前付きの上限超過で失敗した場合は終了コード `1`、stdoutは空です。
+  stderrには `{"error":"resource_limit_exceeded","phase":"index_build","limit":"max_build_postings","configured":8000000,"requested":8000001}`
+  のように1つのJSONを返します。処理段階は `index_build`、`query`、`posting_read`、
+  `posting_intersection` です。`requested` は超過した時点で必要な値で、完了までにさらに
+  増える場合があります。途中打ち切りの結果は引き続き `capped` で判別できます。
+  text出力と `sidecar-rebuild` のエラーにも対象のオプション名を表示します。
+- `search` と `inspect-sidecar` はQZIの原本不一致、QZI自体の異常、QZTの読み取りエラーを
+  区別します。組み合わせとQZTの検証結果を確認し、古いQZIは検証済みの原本から再構築してください。
+
 | option | 意味と既定値 |
 |---|---|
 | `--index token\|ngram` | memory上raw index。既定`token`。 |
@@ -291,13 +318,20 @@ null以外なら、空/部分結果を完全な否定結果として解釈して
 
 ### `qzt context <FILE> --offset <N> --length <N> [OPTIONS]`
 
-開発版source専用です。`search --format json`の1 hitの`logical_offset`と
+`search --format json`の1 hitの`logical_offset`と
 `byte_length`をそのまま`--offset`と`--length`へ渡します。このread-only操作には
 QZTと指定座標・設定だけが必要です。
 
 ```sh
 qzt context evidence.qzt --offset 65344 --length 28 --before 2 --after 2 --format json
 ```
+
+**pre.8以降の開発版**では、検索JSONの最上位とtextのmetricsに
+`source_footer_checksum` が含まれます。同じ検索結果の座標と一緒に、この16進64桁を
+`--expect-footer-checksum <HEX>` に渡すと、抜粋を読む前に開いたQZTのFooter Payloadの
+BLAKE3チェックサムと照合します。形式不正は終了コード `2`、不一致は `1` で、どちらも
+stdoutは空です。省略時は座標と原本を照合しません。照合に成功しても原本の来歴やファイル全体、
+検索条件は検証されず、`search_query_verified` はfalseのままです。
 
 座標は0始まりbyte、範囲は半開区間です。長さは正数。引数不正・加算overflowは
 exit `2`、QZT範囲外・破損・資源不足はexit `1`。成功結果にはhitの全byteを含めます。
