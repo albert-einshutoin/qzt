@@ -80,11 +80,16 @@ stdoutへ出す`verify --format json`の例外は、上のstdout/stderr契約に
 
 ### file出力の保護
 
-`pack`、`pack-docs`、`export`、`doc`、`sidecar-rebuild`は、いずれかの入力と
+`pack`、`pack-docs`、`export`、`doc`、`sidecar-rebuild`は、パスで指定した入力と
 同じfileを出力先に指定すると書込み前に拒否します。入力側のlinkをたどり、
 filesystem上の同一性（Unixはdevice/inode、Windowsはvolume/file ID）を比較するため、
 相対/絶対path、hard link、case-insensitive filesystemの大文字小文字違いも対象です。
 出力先がsymlinkなら、dangling symlinkも含め、参照先にかかわらず拒否します。
+
+**標準入力の注意点**　公開済みのpre.8では `qzt pack - -o archive.qzt < input.log`
+の入力ファイルを照合しません。必ず別の出力先を指定してください。開発版では、標準入力へ
+直接リダイレクトした通常ファイルとそのハードリンクも保護します。どちらの版でも
+パイプの上流にあるファイルの同一性は確認できません。
 
 これらのcommandは出力先と同じdirectoryに一意な一時fileを作り、既存出力の
 modeとアクセスACLを引き継ぎます。書込み・検証・flush・file syncに成功してから

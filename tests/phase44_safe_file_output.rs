@@ -87,6 +87,60 @@ fn cli_rejects_self_overwrite_before_writing() {
 }
 
 #[test]
+fn pack_stdin_protects_redirected_input_and_its_hard_links() {
+    let temp = tempfile::tempdir_in(support::secure_temp_root()).unwrap();
+    let source = temp.path().join("input.log");
+    let alias = temp.path().join("alias.log");
+    let original = b"preserve this log\n";
+    fs::write(&source, original).unwrap();
+    fs::hard_link(&source, &alias).unwrap();
+    let pack = |output: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_qzt"))
+            .args(["pack", "-", "-o", path(output)])
+            .stdin(fs::File::open(&source).unwrap())
+            .output()
+            .unwrap()
+    };
+    for output in [&source, &alias] {
+        let result = pack(output);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("same file"));
+        assert_eq!(fs::read(output).unwrap(), original);
+        assert!(same_file::is_same_file(&source, &alias).unwrap());
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 2);
+    }
+
+    let distinct = temp.path().join("archive.qzt");
+    fs::write(&distinct, b"old output").unwrap();
+    assert!(pack(&distinct).status.success());
+    let export = run(&["export", path(&distinct)]);
+    assert!(export.status.success());
+    assert_eq!(export.stdout, original);
+    assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+#[test]
+fn pack_piped_stdin_can_replace_an_existing_archive() {
+    use std::io::Write;
+
+    let temp = tempfile::tempdir_in(support::secure_temp_root()).unwrap();
+    let archive = temp.path().join("archive.qzt");
+    fs::write(&archive, b"old output").unwrap();
+    let (reader, mut writer) = os_pipe::pipe().unwrap();
+    writer.write_all(b"piped log\n").unwrap();
+    drop(writer);
+    let result = Command::new(env!("CARGO_BIN_EXE_qzt"))
+        .args(["pack", "-", "-o", path(&archive)])
+        .stdin(reader)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let export = run(&["export", path(&archive)]);
+    assert!(export.status.success());
+    assert_eq!(export.stdout, b"piped log\n");
+}
+
+#[test]
 fn corrupt_export_keeps_existing_output_and_source() {
     let temp = tempfile::tempdir_in(support::secure_temp_root()).unwrap();
     let source = temp.path().join("bad.qzt");
