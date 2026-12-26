@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use crate::cbor::{encode_deterministic, validate_deterministic, CborValue};
 use crate::chunk_table::ChunkEntry;
-use crate::error::{QztError, Result};
+use crate::error::{QztError, Result, SearchError, SearchResult, check_limit};
 use crate::format::{MAJOR_VERSION, MINOR_VERSION};
 use crate::io::{ReadAt, hash_read_at_range, open_file_with_len};
 use crate::primitives::{read_u32_le, read_u64_le, u64_to_usize, usize_to_u64};
@@ -16,7 +16,7 @@ use crate::schema::{
     required_text, required_u64_with_overflow, text_pair, Checksum,
 };
 use crate::search::{
-    compact_line_granules_supported, count_chunks, decode_delta_varint_u64_with_limit,
+    charge_build, empty_query_reason, compact_line_granules_supported, count_chunks, decode_delta_varint_u64_with_limit,
     early_exit_report, elapsed_ms, empty_search_metrics, encode_delta_varint_u64, encoded_delta_varint_size,
     intersect_postings, key_hash, ngram_keys_for_query, substring_spans, term_index_for_key,
     unique_query_keys, validate_granule_chunk_span, verified_spans, verify_candidates, NgramIndexBuildOptions, PlannerDecision,
@@ -248,13 +248,22 @@ pub fn build_search_sidecar_from_file_with_options<R: ReadAt>(
     kind: SidecarIndexKind,
     options: SidecarBuildOptions,
 ) -> Result<Vec<u8>> {
+    build_search_sidecar_from_file_detailed(reader, kind, options).map_err(Into::into)
+}
+
+/// Like [`build_search_sidecar_from_file_with_options`], retaining the budget that stopped the build.
+pub fn build_search_sidecar_from_file_detailed<R: ReadAt>(
+    reader: &QztFileReader<R>,
+    kind: SidecarIndexKind,
+    options: SidecarBuildOptions,
+) -> SearchResult<Vec<u8>> {
     let details = reader.skeleton_details();
     let footer_checksum = reader.footer_checksum()?;
 
     let (index_type, ngram_n, complete, high_df_per_million, granules, terms, postings) = match kind
     {
         SidecarIndexKind::Token => {
-            let index = RawTokenIndex::build_from_file(
+            let index = RawTokenIndex::build_from_file_detailed(
                 reader,
                 crate::search::TokenIndexBuildOptions {
                     max_line_bytes: options.max_line_bytes,
@@ -273,7 +282,7 @@ pub fn build_search_sidecar_from_file_with_options<R: ReadAt>(
             )
         }
         SidecarIndexKind::Ngram { n } => {
-            let index = RawNgramIndex::build_from_file(
+            let index = RawNgramIndex::build_from_file_detailed(
                 reader,
                 NgramIndexBuildOptions {
                     max_line_bytes: options.max_line_bytes,
@@ -412,18 +421,7 @@ impl QziSidecar {
         validate_manifest_resource_limits(&manifest, limits)?;
 
         let details = open_skeleton_details(qzt_bytes)?;
-        if manifest.source_container_id != details.summary.container_id {
-            return Err(QztError::ContainerIdMismatch);
-        }
-        if manifest.source_original_checksum != details.metadata.original_checksum {
-            return Err(QztError::ContainerCorrupt);
-        }
-        if manifest.source_qzt_footer_checksum != details.footer_payload_checksum {
-            return Err(QztError::ContainerCorrupt);
-        }
-        if manifest.source_size_bytes != details.summary.original_size {
-            return Err(QztError::ContainerCorrupt);
-        }
+        validate_reader_binding(&manifest, &details, &details.footer_payload_checksum)?;
 
         let section_base = manifest_end;
         validate_manifest_layout(
@@ -571,53 +569,52 @@ impl<R: ReadAt> QziFileSidecar<R> {
         container: &QztFileReader<C>,
         limits: SidecarLimits,
     ) -> Result<Self> {
+        Self::open_read_at_detailed(source, len, container, limits).map_err(Into::into)
+    }
+
+    fn open_read_at_detailed<C: ReadAt>(
+        source: R,
+        len: u64,
+        container: &QztFileReader<C>,
+        limits: SidecarLimits,
+    ) -> SearchResult<Self> {
         let mut header = [0_u8; HEADER_LEN];
         if len < HEADER_LEN as u64 {
-            return Err(QztError::InvalidHeader);
+            return Err(QztError::InvalidHeader.into());
         }
         source
             .read_exact_at(0, &mut header)
             .map_err(|e| map_read_error(&e))?;
         if &header[..8] != SIDECAR_MAGIC {
-            return Err(QztError::InvalidHeader);
+            return Err(QztError::InvalidHeader.into());
         }
 
         let manifest_size = read_u64_le(&header[8..16])?;
         if manifest_size > limits.max_manifest_size {
-            return Err(QztError::ResourceLimitExceeded);
+            return Err(QztError::ResourceLimitExceeded.into());
         }
         let manifest_end = (HEADER_LEN as u64)
             .checked_add(manifest_size)
             .ok_or(QztError::ResourceLimitExceeded)?;
         if manifest_end > len {
-            return Err(QztError::UnexpectedEof);
+            return Err(QztError::UnexpectedEof.into());
         }
         let manifest_bytes = read_vec(&source, HEADER_LEN as u64, manifest_size)?;
         let manifest = decode_manifest(&manifest_bytes)?;
         validate_manifest_resource_limits(&manifest, limits)?;
 
         let details = container.skeleton_details();
-        if manifest.source_container_id != details.summary.container_id {
-            return Err(QztError::ContainerIdMismatch);
-        }
-        if manifest.source_original_checksum != details.metadata.original_checksum {
-            return Err(QztError::ContainerCorrupt);
-        }
-        if manifest.source_qzt_footer_checksum != container.footer_checksum()? {
-            return Err(QztError::ContainerCorrupt);
-        }
-        if manifest.source_size_bytes != details.summary.original_size {
-            return Err(QztError::ContainerCorrupt);
-        }
+        validate_reader_binding(&manifest, details, &container.footer_checksum()?)
+            .map_err(SearchError::SidecarMismatch)?;
         match manifest.index_type.as_str() {
             "token" => {}
             "ngram" => {
                 let n = manifest.ngram_n.ok_or(QztError::ContainerCorrupt)?;
                 if n == 0 {
-                    return Err(QztError::ContainerCorrupt);
+                    return Err(QztError::ContainerCorrupt.into());
                 }
             }
-            _ => return Err(QztError::ContainerCorrupt),
+            _ => return Err(QztError::ContainerCorrupt.into()),
         }
 
         let section_base = manifest_end;
@@ -627,7 +624,7 @@ impl<R: ReadAt> QziFileSidecar<R> {
         }
 
         if manifest.granules.size < 8 {
-            return Err(QztError::ContainerCorrupt);
+            return Err(QztError::ContainerCorrupt.into());
         }
         let granule_section_offset = section_base
             .checked_add(manifest.granules.offset)
@@ -635,14 +632,14 @@ impl<R: ReadAt> QziFileSidecar<R> {
         let count_bytes = read_vec(&source, granule_section_offset, 8)?;
         let granule_count = read_u64_le(&count_bytes)?;
         if granule_count > limits.max_granule_count {
-            return Err(QztError::ResourceLimitExceeded);
+            return Err(QztError::ResourceLimitExceeded.into());
         }
         let expected_granule_size = granule_count
             .checked_mul(manifest.granule_encoding.record_len())
             .and_then(|records| records.checked_add(8))
             .ok_or(QztError::ResourceLimitExceeded)?;
         if expected_granule_size != manifest.granules.size {
-            return Err(QztError::ContainerCorrupt);
+            return Err(QztError::ContainerCorrupt.into());
         }
 
         let terms_offset = section_base
@@ -704,11 +701,21 @@ impl<R: ReadAt> QziFileSidecar<R> {
         query: &str,
         options: SearchOptions,
     ) -> Result<SearchReport> {
+        self.search_detailed(reader, query, options).map_err(Into::into)
+    }
+
+    /// Like [`Self::search`], identifying sidecar failures and named query limits.
+    pub fn search_detailed<C: ReadAt>(
+        &self,
+        reader: &QztFileReader<C>,
+        query: &str,
+        options: SearchOptions,
+    ) -> SearchResult<SearchReport> {
         validate_reader_binding(
             &self.manifest,
             reader.skeleton_details(),
             &reader.footer_checksum()?,
-        )?;
+        ).map_err(SearchError::SidecarMismatch)?;
         let started = Instant::now();
         let is_ngram = self.manifest.index_type == "ngram";
         let index_kind: &'static str = if is_ngram { "ngram" } else { "token" };
@@ -734,11 +741,7 @@ impl<R: ReadAt> QziFileSidecar<R> {
                 planner,
                 started,
                 None,
-                Some(if is_ngram {
-                    "query_shorter_than_ngram_n"
-                } else {
-                    "query_has_no_indexable_tokens"
-                }),
+                Some(empty_query_reason(query, is_ngram)),
                 self.manifest.complete,
             ));
         }
@@ -786,26 +789,23 @@ impl<R: ReadAt> QziFileSidecar<R> {
             .map(|index| self.terms[*index].key.clone())
             .collect();
 
-        if metrics.posting_bytes_read > self.limits.max_posting_bytes_per_query.min(options.max_posting_bytes_per_query) {
-            return Err(QztError::ResourceLimitExceeded);
-        }
+        let byte_limit = self.limits.max_posting_bytes_per_query.min(options.max_posting_bytes_per_query);
+        check_limit("posting_read", "max_posting_bytes", byte_limit, metrics.posting_bytes_read)?;
         let mut remaining_ids = self.limits.max_decoded_posting_ids.min(options.max_posting_ids_per_query);
         let declared_ids = term_indexes.iter().try_fold(0_u64, |sum, index| {
             sum.checked_add(self.terms[*index].granule_frequency)
                 .ok_or(QztError::ResourceLimitExceeded)
         })?;
-        if declared_ids > remaining_ids {
-            return Err(QztError::ResourceLimitExceeded);
-        }
+        check_limit("posting_read", "max_posting_ids", remaining_ids, declared_ids)?;
         let mut posting_lists = Vec::new();
         posting_lists
             .try_reserve(term_indexes.len())
             .map_err(|_| QztError::ResourceLimitExceeded)?;
         for term_index in term_indexes {
             if self.terms[term_index].granule_frequency > remaining_ids {
-                return Err(QztError::ResourceLimitExceeded);
+                return Err(SearchError::Sidecar(QztError::ResourceLimitExceeded));
             }
-            let postings = self.fetch_postings(term_index, remaining_ids)?;
+            let postings = self.fetch_postings(term_index, remaining_ids).map_err(SearchError::Sidecar)?;
             remaining_ids = remaining_ids
                 .checked_sub(usize_to_u64(postings.len())?)
                 .ok_or(QztError::ResourceLimitExceeded)?;
@@ -836,7 +836,7 @@ impl<R: ReadAt> QziFileSidecar<R> {
         let granules = candidates
             .iter()
             .map(|granule_id| self.fetch_granule(*granule_id, &reader.skeleton_details().chunk_entries))
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>().map_err(SearchError::Sidecar)?;
         metrics.candidate_chunks = count_chunks(&granules)?;
 
         let verification = verify_candidates(
@@ -939,45 +939,12 @@ impl<R: ReadAt> QziFileSidecar<R> {
 }
 
 #[cfg(unix)]
-impl QziFileSidecar<File> {
-    /// Opens a sidecar path and compares its declared source metadata with `container`.
-    ///
-    /// This validates QZI sections but does not perform normal or deep QZT
-    /// verification; later searches verify only decoded candidate bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns a filesystem I/O error or any error documented by
-    /// [`Self::open_path_with_limits`].
-    pub fn open_path<C: ReadAt>(
-        path: impl AsRef<Path>,
-        container: &QztFileReader<C>,
-    ) -> Result<Self> {
-        Self::open_path_with_limits(path, container, SidecarLimits::default())
-    }
-
-    /// Opens a sidecar path with explicit untrusted-input limits.
-    ///
-    /// This validates QZI sections but does not perform normal or deep QZT
-    /// verification; later searches verify only decoded candidate bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns a filesystem I/O, sidecar integrity, version,
-    /// declared-source-binding, decoding, or resource-limit error.
-    pub fn open_path_with_limits<C: ReadAt>(
-        path: impl AsRef<Path>,
-        container: &QztFileReader<C>,
-        limits: SidecarLimits,
-    ) -> Result<Self> {
-        let (file, len) =
-            open_file_with_len(path).map_err(|error| QztError::Io(error.kind()))?;
-        Self::open_read_at_with_limits(file, len, container, limits)
-    }
-}
-
+type SidecarFile = File;
 #[cfg(windows)]
-impl QziFileSidecar<Mutex<File>> {
+type SidecarFile = Mutex<File>;
+
+#[cfg(any(unix, windows))]
+impl QziFileSidecar<SidecarFile> {
     /// Opens a sidecar path and compares its declared source metadata with `container`.
     ///
     /// This validates QZI sections but does not perform normal or deep QZT
@@ -1008,9 +975,23 @@ impl QziFileSidecar<Mutex<File>> {
         container: &QztFileReader<C>,
         limits: SidecarLimits,
     ) -> Result<Self> {
-        let (file, len) =
-            open_file_with_len(path).map_err(|error| QztError::Io(error.kind()))?;
-        Self::open_read_at_with_limits(Mutex::new(file), len, container, limits)
+        Self::open_path_detailed(path, container, limits).map_err(Into::into)
+    }
+
+    /// Like [`Self::open_path_with_limits`], distinguishing source mismatches from invalid QZI data.
+    pub fn open_path_detailed<C: ReadAt>(
+        path: impl AsRef<Path>,
+        container: &QztFileReader<C>,
+        limits: SidecarLimits,
+    ) -> SearchResult<Self> {
+        let (file, len) = open_file_with_len(path)
+            .map_err(|error| SearchError::Sidecar(QztError::Io(error.kind())))?;
+        #[cfg(windows)]
+        let file = Mutex::new(file);
+        Self::open_read_at_detailed(file, len, container, limits).map_err(|error| match error {
+            SearchError::Qzt(e) => SearchError::Sidecar(e),
+            other => other,
+        })
     }
 }
 
@@ -1494,18 +1475,14 @@ fn check_build_section_size(
     postings: &[Vec<u64>],
     encoding: GranuleEncoding,
     limit: u64,
-) -> Result<()> {
+) -> SearchResult<()> {
     let width = match encoding {
         GranuleEncoding::LineImpliedV2 => COMPACT_LINE_GRANULE_RECORD_LEN,
         GranuleEncoding::LegacyV1 => LEGACY_GRANULE_RECORD_LEN,
     };
     let mut size = usize_to_u64(granules.len())?.checked_mul(width)
         .and_then(|value| value.checked_add(16)).ok_or(QztError::ResourceLimitExceeded)?;
-    let add = |size: &mut u64, bytes: u64| -> Result<()> {
-        *size = size.checked_add(bytes).ok_or(QztError::ResourceLimitExceeded)?;
-        if *size > limit { return Err(QztError::ResourceLimitExceeded); }
-        Ok(())
-    };
+    let add = |size: &mut u64, bytes: u64| charge_build(size, bytes, "max_build_encoded_bytes", limit);
     add(&mut size, 0)?;
     for (term, list) in terms.iter().zip(postings) {
         let length = usize_to_u64(term.key.len())?;
@@ -2112,6 +2089,16 @@ mod manifest_tests {
                 rewrite_fixture_manifest(&mut sidecar, |manifest| manifest.complete = false);
                 let memory = QziSidecar::open(&container, &sidecar).unwrap();
                 let file = QziFileSidecar::open_read_at(sidecar.as_slice(), sidecar.len() as u64, &file_reader).unwrap();
+                if matches!(kind, SidecarIndexKind::Ngram { .. }) {
+                    for report in [
+                        memory.search(&memory_reader, "beta\nalpha", SearchOptions::default()).unwrap(),
+                        file.search(&file_reader, "beta\nalpha", SearchOptions::default()).unwrap(),
+                    ] {
+                        assert_eq!(report.incomplete_reason, Some("query_crosses_line_boundary"));
+                        assert_eq!(report.metrics.posting_bytes_read, 0);
+                        assert!(!report.capped);
+                    }
+                }
                 let unsupported = if kind == SidecarIndexKind::Token { "!!!" } else { "a" };
                 let expected = if kind == SidecarIndexKind::Token {
                     "query_has_no_indexable_tokens"

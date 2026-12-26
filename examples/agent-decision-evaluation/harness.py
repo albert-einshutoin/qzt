@@ -96,7 +96,7 @@ def search_state(value):
             and value["index_coverage_verified"] is False and isinstance(value["hits"], list), "search types/coverage")
     stops = {"max_candidate_granules", "max_decoded_bytes", "max_physical_decoded_bytes",
              "max_physical_decoded_chunks", "max_search_results"}
-    reasons = {"query_shorter_than_ngram_n", "query_has_no_indexable_tokens", "missing_required_key_in_incomplete_index"}
+    reasons = {"query_shorter_than_ngram_n", "query_crosses_line_boundary", "query_has_no_indexable_tokens", "missing_required_key_in_incomplete_index"}
     require(value["stop_reason"] is None or value["stop_reason"] in stops, "unknown stop reason")
     require(value["incomplete_reason"] is None or value["incomplete_reason"] in reasons, "unknown incomplete reason")
     require(value["capped"] == (value["stop_reason"] is not None), "cap mismatch")

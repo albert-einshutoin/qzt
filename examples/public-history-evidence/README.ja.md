@@ -6,10 +6,12 @@ Issue #344 / PR #345とcommit `3d092d1db64fdd3f0744377df98257038eddd32f`の公�
 
 producer は snapshot の raw SHA-256、API の object ごとの `/body` または `/<index>/body`、固定ファイルの Git blob SHA-1 framingを照合する。`--source-sha` は自己申告で binary source の証明ではない。source を主張するには checkout、差分、toolchain、build command、binary SHA を含む外部 build receipt が必要である。pack 前に隣接 receipt を `x` 作成し、文書・questions・evaluation・policy・producer/binary/helper の hash を固定する。
 
-同じsourceからのbuild再現は、対象checkoutでCore差分を確認してから行う。ここで得たbinaryは、同じversion文字列でも公開pre.6（source `0c8110e6b6e08513b4def3f636b5b79d068e275f`）とは別物である。
+現行の手順は開発版のCLIと同じcheckoutのスクリプトを使う。公開pre.8には未収録の検索JSONを使い、レポートv5として保存する。各検索の `source_footer_checksum` を `context --expect-footer-checksum` に渡し、レポート内の検索結果が同じFooterを参照することも検査する。
+
+2026-10-12の記録（自己申告のsource `c11b7eb9a025f75d84ea9d3029a0674a606c04c6`、公開pre.6とは別）は [保存時の受信スクリプトとレポートv4](raw/canonical-final-20261012/) を参照する。
 
 ```sh
-git diff --exit-code c11b7eb9a025f75d84ea9d3029a0674a606c04c6 -- src Cargo.toml Cargo.lock
+git diff --exit-code HEAD -- src Cargo.toml Cargo.lock
 rustc --version
 cargo --version
 cargo build --locked --bin qzt
@@ -23,7 +25,7 @@ trial=$(mktemp -d)
 sha=$(python3 examples/public-history-evidence/produce.py \
   --binary "$PWD/target/debug/qzt" \
   --snapshot "$PWD/examples/public-history-evidence/snapshot" \
-  --source-sha c11b7eb9a025f75d84ea9d3029a0674a606c04c6 \
+  --source-sha "$(git rev-parse HEAD)" \
   --output "$trial/handoff")
 (cd "$trial/handoff" && python3 recipient.py --manifest-sha256 "$sha")
 python3 examples/public-history-evidence/evaluate.py \

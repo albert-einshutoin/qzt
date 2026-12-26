@@ -154,5 +154,97 @@ impl fmt::Display for QztError {
 
 impl std::error::Error for QztError {}
 
+/// Search diagnostics that preserve the underlying error for existing callers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SearchError {
+    /// The next operation would exceed an inclusive budget.
+    Limit {
+        /// Processing stage at which the limit was encountered.
+        phase: &'static str,
+        /// Budget name using underscores, e.g. `max_build_postings`.
+        limit: &'static str,
+        /// Effective limit, including any stricter sidecar limit.
+        configured: u64,
+        /// Amount needed at this check, not a projection for the entire input.
+        requested: u64,
+    },
+    /// The sidecar declares a different source identity.
+    SidecarMismatch(QztError),
+    /// Opening, decoding or validating the sidecar failed.
+    Sidecar(QztError),
+    /// A container, input or processing error outside sidecar validation.
+    Qzt(QztError),
+}
+
+impl From<QztError> for SearchError {
+    fn from(error: QztError) -> Self {
+        Self::Qzt(error)
+    }
+}
+
+impl From<SearchError> for QztError {
+    fn from(error: SearchError) -> Self {
+        match error {
+            SearchError::Limit { .. } => Self::ResourceLimitExceeded,
+            SearchError::Qzt(e) | SearchError::SidecarMismatch(e) | SearchError::Sidecar(e) => e,
+        }
+    }
+}
+
+impl fmt::Display for SearchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Limit {
+                phase,
+                limit,
+                configured,
+                requested,
+            } => write!(
+                f,
+                "a resource limit was exceeded in {phase}: --{} configured={configured} requested={requested}",
+                limit.replace('_', "-")
+            ),
+            Self::SidecarMismatch(_) => {
+                f.write_str("QZI source mismatch: rebuild the sidecar for this QZT")
+            }
+            Self::Sidecar(QztError::Io(kind)) => write!(f, "QZI I/O error: {kind}"),
+            Self::Sidecar(QztError::ResourceLimitExceeded) => {
+                f.write_str("QZI resource limit exceeded")
+            }
+            Self::Sidecar(QztError::UnsupportedVersion) => {
+                f.write_str("QZI sidecar declares an unsupported QZT format version")
+            }
+            // Some low-level QZI reads share the legacy ContainerCorrupt code.
+            Self::Sidecar(QztError::ContainerCorrupt) => {
+                f.write_str("invalid QZI data or sidecar read failure")
+            }
+            Self::Sidecar(_) => f.write_str("invalid QZI sidecar: check the index file"),
+            Self::Qzt(e) => write!(f, "QZT: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SearchError {}
+
+pub(crate) type SearchResult<T> = std::result::Result<T, SearchError>;
+
+pub(crate) fn check_limit(
+    phase: &'static str,
+    limit: &'static str,
+    configured: u64,
+    requested: u64,
+) -> SearchResult<()> {
+    if requested > configured {
+        return Err(SearchError::Limit {
+            phase,
+            limit,
+            configured,
+            requested,
+        });
+    }
+    Ok(())
+}
+
 /// Result alias used by public QZT APIs.
 pub type Result<T> = std::result::Result<T, QztError>;

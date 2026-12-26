@@ -55,6 +55,7 @@ fn english_and_japanese_references_cover_every_command_and_option() {
             "--index token|ngram",
             "--ngram <N>",
             "--sidecar <PATH>",
+            "--expect-footer-checksum <HEX>",
             "--max-candidates",
             "--max-decoded-bytes",
             "--max-results",
@@ -247,6 +248,9 @@ fn machine_readable_schemas_and_defaults_match_the_documented_contract() {
         &[
             "capped",
             "hits",
+            "ignored_non_ascii",
+            "source_footer_checksum",
+            "token_keys",
             "incomplete_reason",
             "index_complete_declared",
             "index_coverage_verified",
@@ -385,6 +389,10 @@ fn documented_search_defaults_and_schema_are_scoped_to_the_runtime_command() {
             &[
                 "capped",
                 "hits",
+                "source_footer_checksum",
+                "ignored_non_ascii",
+                "token_keys",
+                "query_crosses_line_boundary",
                 "incomplete_reason",
                 "index_complete_declared",
                 "index_coverage_verified",

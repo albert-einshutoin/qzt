@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use std::time::Instant;
 
 use crate::chunk_table::{ChunkEntry, chunk_index_for_logical_offset};
-use crate::error::{QztError, Result};
+use crate::error::{QztError, Result, SearchResult, check_limit};
 use crate::io::ReadAt;
 use crate::primitives::{checked_logical_end, u64_to_usize, usize_to_u64};
 use crate::reader::{ChunkDecodeCache, QztFileReader, QztReader};
@@ -86,28 +86,26 @@ impl Default for IndexBuildLimits {
     }
 }
 
-fn charge_build(value: &mut u64, amount: u64, limit: u64) -> Result<()> {
+pub(crate) fn charge_build(value: &mut u64, amount: u64, name: &'static str, limit: u64) -> SearchResult<()> {
     let next = value.checked_add(amount).ok_or(QztError::ResourceLimitExceeded)?;
-    if next > limit {
-        return Err(QztError::ResourceLimitExceeded);
-    }
+    check_limit("index_build", name, limit, next)?;
     *value = next;
     Ok(())
 }
 
 impl IndexBuildLimits {
-    fn check_parts(self, granules: &[SearchGranule], terms: &[TermDictionaryEntry], postings: &[Vec<u64>]) -> Result<()> {
+    fn check_parts(self, granules: &[SearchGranule], terms: &[TermDictionaryEntry], postings: &[Vec<u64>]) -> SearchResult<()> {
         let mut count = 0;
-        charge_build(&mut count, usize_to_u64(granules.len())?, self.max_granules)?;
+        charge_build(&mut count, usize_to_u64(granules.len())?, "max_build_granules", self.max_granules)?;
         count = 0;
-        charge_build(&mut count, usize_to_u64(terms.len())?, self.max_distinct_keys)?;
+        charge_build(&mut count, usize_to_u64(terms.len())?, "max_build_keys", self.max_distinct_keys)?;
         let mut key_bytes = 0;
         for term in terms {
-            charge_build(&mut key_bytes, usize_to_u64(term.key.len())?, self.max_key_bytes)?;
+            charge_build(&mut key_bytes, usize_to_u64(term.key.len())?, "max_build_key_bytes", self.max_key_bytes)?;
         }
         count = 0;
         for list in postings {
-            charge_build(&mut count, usize_to_u64(list.len())?, self.max_posting_ids)?;
+            charge_build(&mut count, usize_to_u64(list.len())?, "max_build_postings", self.max_posting_ids)?;
         }
         Ok(())
     }
@@ -393,7 +391,7 @@ pub struct SearchReport {
     pub planner: PlannerDecision,
     /// Semantic reason a complete answer was unavailable, independent of
     /// runtime capping. Known values describe an unindexable token query, a
-    /// query shorter than `n`, or a required key absent from an incomplete index.
+    /// short or cross-line n-gram query, or a missing key in an incomplete index.
     pub incomplete_reason: Option<&'static str>,
 }
 
@@ -509,10 +507,18 @@ impl RawTokenIndex {
         reader: &QztFileReader<R>,
         options: TokenIndexBuildOptions,
     ) -> Result<Self> {
+        Self::build_from_file_detailed(reader, options).map_err(Into::into)
+    }
+
+    /// Like [`Self::build_from_file`], with the exact budget on admission failure.
+    pub fn build_from_file_detailed<R: ReadAt>(
+        reader: &QztFileReader<R>,
+        options: TokenIndexBuildOptions,
+    ) -> SearchResult<Self> {
         if options.source == SearchIndexSource::NormalizedUtf8 {
             return Err(QztError::UnsupportedIndexMode(
                 "normalized_utf8 token index",
-            ));
+            ).into());
         }
 
         let details = reader.skeleton_details();
@@ -526,7 +532,7 @@ impl RawTokenIndex {
                 BuildKeys::Token,
             )?,
         };
-        Self::from_parts(
+        Self::from_parts_detailed(
             details.summary.container_id,
             details.summary.original_size,
             granules,
@@ -550,10 +556,22 @@ impl RawTokenIndex {
         container_id: [u8; 16],
         source_size_bytes: u64,
         granules: Vec<SearchGranule>,
-        mut terms: Vec<TermDictionaryEntry>,
+        terms: Vec<TermDictionaryEntry>,
         postings: Vec<Vec<u64>>,
         limits: IndexBuildLimits,
     ) -> Result<Self> {
+        Self::from_parts_detailed(container_id, source_size_bytes, granules, terms, postings, limits)
+            .map_err(Into::into)
+    }
+
+    fn from_parts_detailed(
+        container_id: [u8; 16],
+        source_size_bytes: u64,
+        granules: Vec<SearchGranule>,
+        mut terms: Vec<TermDictionaryEntry>,
+        postings: Vec<Vec<u64>>,
+        limits: IndexBuildLimits,
+    ) -> SearchResult<Self> {
         limits.check_parts(&granules, &terms, &postings)?;
         validate_granules(source_size_bytes, &granules)?;
         validate_term_dictionary_shape(&terms, &postings, granules.len())?;
@@ -599,7 +617,7 @@ impl RawTokenIndex {
     ) -> Result<SearchReport> {
         self.search_impl(reader.skeleton_details(), query, options, &mut |offset, length, cache| {
             reader.read_range_cached(offset, length, cache)
-        })
+        }).map_err(Into::into)
     }
 
     /// Search over a file-backed container, decoding only candidate chunks.
@@ -619,6 +637,16 @@ impl RawTokenIndex {
         query: &str,
         options: SearchOptions,
     ) -> Result<SearchReport> {
+        self.search_file_detailed(reader, query, options).map_err(Into::into)
+    }
+
+    /// Like [`Self::search_file`], retaining the budget and requested amount on failure.
+    pub fn search_file_detailed<R: ReadAt>(
+        &self,
+        reader: &QztFileReader<R>,
+        query: &str,
+        options: SearchOptions,
+    ) -> SearchResult<SearchReport> {
         self.search_impl(reader.skeleton_details(), query, options, &mut |offset, length, cache| {
             reader.read_range_cached(offset, length, cache)
         })
@@ -630,7 +658,7 @@ impl RawTokenIndex {
         query: &str,
         options: SearchOptions,
         read_range_cached: RangeReadFn<'_>,
-    ) -> Result<SearchReport> {
+    ) -> SearchResult<SearchReport> {
         let started = Instant::now();
         let query_keys = unique_query_keys(query, options)?;
         let mut planner = PlannerDecision::new(query_keys.clone());
@@ -648,7 +676,7 @@ impl RawTokenIndex {
                 planner,
                 started,
                 None,
-                Some("query_has_no_indexable_tokens"),
+                Some(empty_query_reason(query, false)),
                 self.complete,
             ));
         }
@@ -810,13 +838,21 @@ impl RawNgramIndex {
         reader: &QztFileReader<R>,
         options: NgramIndexBuildOptions,
     ) -> Result<Self> {
+        Self::build_from_file_detailed(reader, options).map_err(Into::into)
+    }
+
+    /// Like [`Self::build_from_file`], with the exact budget on admission failure.
+    pub fn build_from_file_detailed<R: ReadAt>(
+        reader: &QztFileReader<R>,
+        options: NgramIndexBuildOptions,
+    ) -> SearchResult<Self> {
         if options.source == SearchIndexSource::NormalizedUtf8 {
             return Err(QztError::UnsupportedIndexMode(
                 "normalized_utf8 ngram index",
-            ));
+            ).into());
         }
         if options.n == 0 {
-            return Err(QztError::ResourceLimitExceeded);
+            return Err(QztError::ResourceLimitExceeded.into());
         }
 
         let details = reader.skeleton_details();
@@ -830,7 +866,7 @@ impl RawNgramIndex {
                 BuildKeys::Ngram(options.n),
             )?,
         };
-        Self::from_parts(
+        Self::from_parts_detailed(
             details.summary.container_id,
             details.summary.original_size,
             granules,
@@ -855,12 +891,24 @@ impl RawNgramIndex {
         container_id: [u8; 16],
         source_size_bytes: u64,
         granules: Vec<SearchGranule>,
-        mut terms: Vec<TermDictionaryEntry>,
+        terms: Vec<TermDictionaryEntry>,
         postings: Vec<Vec<u64>>,
         options: NgramIndexBuildOptions,
     ) -> Result<Self> {
+        Self::from_parts_detailed(container_id, source_size_bytes, granules, terms, postings, options)
+            .map_err(Into::into)
+    }
+
+    fn from_parts_detailed(
+        container_id: [u8; 16],
+        source_size_bytes: u64,
+        granules: Vec<SearchGranule>,
+        mut terms: Vec<TermDictionaryEntry>,
+        postings: Vec<Vec<u64>>,
+        options: NgramIndexBuildOptions,
+    ) -> SearchResult<Self> {
         if options.n == 0 {
-            return Err(QztError::ResourceLimitExceeded);
+            return Err(QztError::ResourceLimitExceeded.into());
         }
         options.limits.check_parts(&granules, &terms, &postings)?;
         validate_granules(source_size_bytes, &granules)?;
@@ -920,7 +968,7 @@ impl RawNgramIndex {
     ) -> Result<SearchReport> {
         self.search_impl(reader.skeleton_details(), query, options, &mut |offset, length, cache| {
             reader.read_range_cached(offset, length, cache)
-        })
+        }).map_err(Into::into)
     }
 
     /// Search over a file-backed container, decoding only candidate chunks.
@@ -940,6 +988,16 @@ impl RawNgramIndex {
         query: &str,
         options: SearchOptions,
     ) -> Result<SearchReport> {
+        self.search_file_detailed(reader, query, options).map_err(Into::into)
+    }
+
+    /// Like [`Self::search_file`], retaining the budget and requested amount on failure.
+    pub fn search_file_detailed<R: ReadAt>(
+        &self,
+        reader: &QztFileReader<R>,
+        query: &str,
+        options: SearchOptions,
+    ) -> SearchResult<SearchReport> {
         self.search_impl(reader.skeleton_details(), query, options, &mut |offset, length, cache| {
             reader.read_range_cached(offset, length, cache)
         })
@@ -951,7 +1009,7 @@ impl RawNgramIndex {
         query: &str,
         options: SearchOptions,
         read_range_cached: RangeReadFn<'_>,
-    ) -> Result<SearchReport> {
+    ) -> SearchResult<SearchReport> {
         let started = Instant::now();
         let query_keys = ngram_keys_for_query(query, self.declaration.n, options)?;
         let mut planner = PlannerDecision::new(query_keys.clone());
@@ -969,7 +1027,7 @@ impl RawNgramIndex {
                 planner,
                 started,
                 None,
-                Some("query_shorter_than_ngram_n"),
+                Some(empty_query_reason(query, true)),
                 self.complete,
             ));
         }
@@ -1250,12 +1308,10 @@ struct BuildMeter {
 }
 
 impl BuildMeter {
-    fn add_key(&mut self, map: &mut BTreeMap<Vec<u8>, Vec<u64>>, key: &[u8], fold: bool, granule: u64) -> Result<()> {
+    fn add_key(&mut self, map: &mut BTreeMap<Vec<u8>, Vec<u64>>, key: &[u8], fold: bool, granule: u64) -> SearchResult<()> {
         // A normalized token scratch key is at most one bounded source line.
         // Check the individual key before creating even this temporary copy.
-        if usize_to_u64(key.len())? > self.limits.max_key_bytes {
-            return Err(QztError::ResourceLimitExceeded);
-        }
+        check_limit("index_build", "max_build_key_bytes", self.limits.max_key_bytes, usize_to_u64(key.len())?)?;
         let key: Cow<'_, [u8]> = if fold && key.iter().any(u8::is_ascii_uppercase) {
             Cow::Owned(key.iter().map(u8::to_ascii_lowercase).collect())
         } else {
@@ -1263,13 +1319,13 @@ impl BuildMeter {
         };
         if let Some(list) = map.get_mut(key.as_ref()) {
             if list.last() != Some(&granule) {
-                charge_build(&mut self.postings, 1, self.limits.max_posting_ids)?;
+                charge_build(&mut self.postings, 1, "max_build_postings", self.limits.max_posting_ids)?;
                 list.push(granule);
             }
         } else {
-            charge_build(&mut self.keys, 1, self.limits.max_distinct_keys)?;
-            charge_build(&mut self.key_bytes, usize_to_u64(key.len())?, self.limits.max_key_bytes)?;
-            charge_build(&mut self.postings, 1, self.limits.max_posting_ids)?;
+            charge_build(&mut self.keys, 1, "max_build_keys", self.limits.max_distinct_keys)?;
+            charge_build(&mut self.key_bytes, usize_to_u64(key.len())?, "max_build_key_bytes", self.limits.max_key_bytes)?;
+            charge_build(&mut self.postings, 1, "max_build_postings", self.limits.max_posting_ids)?;
             map.insert(key.into_owned(), vec![granule]);
         }
         Ok(())
@@ -1286,7 +1342,7 @@ fn build_line_index_streaming(
     limits: IndexBuildLimits,
     mut decode: impl FnMut(&ChunkEntry) -> Result<Vec<u8>>,
     keys: BuildKeys,
-) -> Result<LineIndexParts> {
+) -> SearchResult<LineIndexParts> {
     let mut meter = BuildMeter { limits, mode: keys, keys: 0, key_bytes: 0, postings: 0 };
     let mut postings_by_key: BTreeMap<Vec<u8>, Vec<u64>> = BTreeMap::new();
     let mut granules: Vec<SearchGranule> = Vec::new();
@@ -1309,9 +1365,7 @@ fn build_line_index_streaming(
             let line_size = usize_to_u64(carry.len())?
                 .checked_add(usize_to_u64(segment.len())?)
                 .ok_or(QztError::ResourceLimitExceeded)?;
-            if line_size > max_line_bytes {
-                return Err(QztError::ResourceLimitExceeded);
-            }
+            check_limit("index_build", "max_line_bytes", max_line_bytes, line_size)?;
             let line_bytes: &[u8] = if carry.is_empty() {
                 segment
             } else {
@@ -1336,9 +1390,7 @@ fn build_line_index_streaming(
             let line_size = usize_to_u64(carry.len())?
                 .checked_add(usize_to_u64(decoded.len() - consumed)?)
                 .ok_or(QztError::ResourceLimitExceeded)?;
-            if line_size > max_line_bytes {
-                return Err(QztError::ResourceLimitExceeded);
-            }
+            check_limit("index_build", "max_line_bytes", max_line_bytes, line_size)?;
             carry.try_reserve(decoded.len() - consumed).map_err(|_| QztError::ResourceLimitExceeded)?;
             carry.extend_from_slice(&decoded[consumed..]);
         }
@@ -1384,11 +1436,10 @@ fn emit_line_granule(
     granules: &mut Vec<SearchGranule>,
     postings_by_key: &mut BTreeMap<Vec<u8>, Vec<u64>>,
     meter: &mut BuildMeter,
-) -> Result<()> {
+) -> SearchResult<()> {
     let granule_id = usize_to_u64(granules.len())?;
-    if granule_id >= meter.limits.max_granules {
-        return Err(QztError::ResourceLimitExceeded);
-    }
+    check_limit("index_build", "max_build_granules", meter.limits.max_granules,
+        granule_id.checked_add(1).ok_or(QztError::ResourceLimitExceeded)?)?;
     let byte_length = line_end
         .checked_sub(line_start)
         .ok_or(QztError::LogicalRangeOutOfBounds)?;
@@ -1485,14 +1536,14 @@ fn encode_posting_lists(
     postings: &[Vec<u64>],
     with_skips: bool,
     max_encoded_bytes: u64,
-) -> Result<EncodedPostingLists> {
+) -> SearchResult<EncodedPostingLists> {
     let mut size = 0;
     for list in postings {
-        charge_build(&mut size, encoded_delta_varint_size(list)?, max_encoded_bytes)?;
+        charge_build(&mut size, encoded_delta_varint_size(list)?, "max_build_encoded_bytes", max_encoded_bytes)?;
         if with_skips && list.len() >= 1024 {
             let skips = usize_to_u64((list.len() - 1) / 128)?
                 .checked_mul(24).ok_or(QztError::ResourceLimitExceeded)?;
-            charge_build(&mut size, skips, max_encoded_bytes)?;
+            charge_build(&mut size, skips, "max_build_encoded_bytes", max_encoded_bytes)?;
         }
     }
     let mut encoded_postings = Vec::with_capacity(postings.len());
@@ -1803,14 +1854,12 @@ fn count_chunk_spans<'a>(
     Ok(total)
 }
 
-pub(crate) fn intersect_postings(posting_lists: &[&[u64]], max_work: u64) -> Result<Vec<u64>> {
+pub(crate) fn intersect_postings(posting_lists: &[&[u64]], max_work: u64) -> SearchResult<Vec<u64>> {
     let Some(first) = posting_lists.first() else {
         return Ok(Vec::new());
     };
     let mut work = usize_to_u64(first.len())?;
-    if work > max_work {
-        return Err(QztError::ResourceLimitExceeded);
-    }
+    check_limit("posting_intersection", "max_posting_work", max_work, work)?;
     let mut current = Vec::new();
     current.try_reserve_exact(first.len()).map_err(|_| QztError::ResourceLimitExceeded)?;
     current.extend_from_slice(first);
@@ -1823,7 +1872,7 @@ pub(crate) fn intersect_postings(posting_lists: &[&[u64]], max_work: u64) -> Res
     Ok(current)
 }
 
-fn intersect_two_sorted(left: &[u64], right: &[u64], work: &mut u64, max_work: u64) -> Result<Vec<u64>> {
+fn intersect_two_sorted(left: &[u64], right: &[u64], work: &mut u64, max_work: u64) -> SearchResult<Vec<u64>> {
     let mut output = Vec::new();
     let mut left_index = 0_usize;
     let mut right_index = 0_usize;
@@ -1844,12 +1893,9 @@ fn intersect_two_sorted(left: &[u64], right: &[u64], work: &mut u64, max_work: u
     Ok(output)
 }
 
-fn charge_posting_work(work: &mut u64, max_work: u64) -> Result<()> {
+fn charge_posting_work(work: &mut u64, max_work: u64) -> SearchResult<()> {
     *work = work.checked_add(1).ok_or(QztError::ResourceLimitExceeded)?;
-    if *work > max_work {
-        return Err(QztError::ResourceLimitExceeded);
-    }
-    Ok(())
+    check_limit("posting_intersection", "max_posting_work", max_work, *work)
 }
 
 fn check_raw_posting_budget(
@@ -1857,7 +1903,7 @@ fn check_raw_posting_budget(
     postings: &[Vec<u64>],
     encoded: &[Vec<u8>],
     options: SearchOptions,
-) -> Result<()> {
+) -> SearchResult<()> {
     let mut bytes = 0_u64;
     let mut ids = 0_u64;
     for index in indexes {
@@ -1865,9 +1911,8 @@ fn check_raw_posting_budget(
             .ok_or(QztError::ResourceLimitExceeded)?;
         ids = ids.checked_add(usize_to_u64(postings[*index].len())?)
             .ok_or(QztError::ResourceLimitExceeded)?;
-        if bytes > options.max_posting_bytes_per_query || ids > options.max_posting_ids_per_query {
-            return Err(QztError::ResourceLimitExceeded);
-        }
+        check_limit("posting_read", "max_posting_bytes", options.max_posting_bytes_per_query, bytes)?;
+        check_limit("posting_read", "max_posting_ids", options.max_posting_ids_per_query, ids)?;
     }
     Ok(())
 }
@@ -1982,15 +2027,30 @@ pub(crate) fn substring_spans(bytes: &[u8], query: &[u8], limit: usize) -> Vec<T
     spans
 }
 
-pub(crate) fn validate_query_bytes(query: &str, options: SearchOptions) -> Result<()> {
-    if usize_to_u64(query.len())? > options.max_query_bytes {
-        return Err(QztError::ResourceLimitExceeded);
+impl SearchOptions {
+    /// Check the byte budget before opening the source or allocating query keys.
+    pub fn validate_query_bytes(&self, query: &str) -> SearchResult<()> {
+        check_limit("query", "max_query_bytes", self.max_query_bytes, usize_to_u64(query.len())?)
     }
-    Ok(())
 }
 
-pub(crate) fn unique_query_keys(query: &str, options: SearchOptions) -> Result<Vec<Vec<u8>>> {
-    validate_query_bytes(query, options)?;
+fn crosses_line(query: &str) -> bool {
+    // The final LF belongs to its line and is included in the n-gram index.
+    query.strip_suffix('\n').unwrap_or(query).contains('\n')
+}
+
+pub(crate) fn empty_query_reason(query: &str, ngram: bool) -> &'static str {
+    if !ngram {
+        "query_has_no_indexable_tokens"
+    } else if crosses_line(query) {
+        "query_crosses_line_boundary"
+    } else {
+        "query_shorter_than_ngram_n"
+    }
+}
+
+pub(crate) fn unique_query_keys(query: &str, options: SearchOptions) -> SearchResult<Vec<Vec<u8>>> {
+    options.validate_query_bytes(query)?;
     let bytes = query.as_bytes();
     let mut keys = BTreeSet::new();
     let mut cursor = 0;
@@ -2008,9 +2068,8 @@ pub(crate) fn unique_query_keys(query: &str, options: SearchOptions) -> Result<V
                 .map(u8::to_ascii_lowercase)
                 .collect::<Vec<_>>();
             if !keys.contains(&key) {
-                if usize_to_u64(keys.len())? >= options.max_query_terms {
-                    return Err(QztError::ResourceLimitExceeded);
-                }
+                check_limit("query", "max_query_terms", options.max_query_terms,
+                    usize_to_u64(keys.len())?.checked_add(1).ok_or(QztError::ResourceLimitExceeded)?)?;
                 keys.insert(key);
             }
         }
@@ -2022,10 +2081,13 @@ pub(crate) fn ngram_keys_for_query(
     query: &str,
     n: usize,
     options: SearchOptions,
-) -> Result<Vec<Vec<u8>>> {
-    validate_query_bytes(query, options)?;
+) -> SearchResult<Vec<Vec<u8>>> {
+    options.validate_query_bytes(query)?;
     if n == 0 {
-        return Err(QztError::ResourceLimitExceeded);
+        return Err(QztError::ResourceLimitExceeded.into());
+    }
+    if crosses_line(query) {
+        return Ok(Vec::new());
     }
     let char_starts = query.char_indices().map(|(offset, _)| offset)
         .chain(std::iter::once(query.len())).collect::<Vec<_>>();
@@ -2036,9 +2098,8 @@ pub(crate) fn ngram_keys_for_query(
     for window_start in 0..=char_starts.len() - 1 - n {
         let key = &query.as_bytes()[char_starts[window_start]..char_starts[window_start + n]];
         if !keys.contains(key) {
-            if usize_to_u64(keys.len())? >= options.max_query_terms {
-                return Err(QztError::ResourceLimitExceeded);
-            }
+            check_limit("query", "max_query_terms", options.max_query_terms,
+                usize_to_u64(keys.len())?.checked_add(1).ok_or(QztError::ResourceLimitExceeded)?)?;
             keys.insert(key.to_vec());
         }
     }
@@ -2063,12 +2124,12 @@ mod serialized_metrics_tests {
     #[test]
     fn build_counter_overflow_and_inclusive_limit_fail_before_increment() {
         let mut count = u64::MAX;
-        assert_eq!(charge_build(&mut count, 1, u64::MAX), Err(QztError::ResourceLimitExceeded));
+        assert_eq!(charge_build(&mut count, 1, "max_build_keys", u64::MAX).map_err(QztError::from), Err(QztError::ResourceLimitExceeded));
         assert_eq!(count, u64::MAX);
         let mut count = 4;
-        assert_eq!(charge_build(&mut count, 1, 4), Err(QztError::ResourceLimitExceeded));
+        assert_eq!(charge_build(&mut count, 1, "max_build_keys", 4).map_err(QztError::from), Err(QztError::ResourceLimitExceeded));
         assert_eq!(count, 4);
-        charge_build(&mut count, 1, 5).unwrap();
+        charge_build(&mut count, 1, "max_build_keys", 5).unwrap();
         assert_eq!(count, 5);
     }
 
@@ -2170,7 +2231,7 @@ mod serialized_metrics_tests {
         let left = [1, 3];
         let right = [3];
         let lists = [&left[..], &right[..]];
-        assert_eq!(intersect_postings(&lists, 4), Err(QztError::ResourceLimitExceeded));
+        assert_eq!(intersect_postings(&lists, 4).map_err(QztError::from), Err(QztError::ResourceLimitExceeded));
         assert_eq!(intersect_postings(&lists, 5), Ok(vec![3]));
         assert_eq!(intersect_postings(&lists, 6), Ok(vec![3]));
     }

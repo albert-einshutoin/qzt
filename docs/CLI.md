@@ -258,6 +258,38 @@ reserved for diagnosis. Bytes go to stdout unless `-o` is supplied.
 
 Search verified original UTF-8 bytes.
 
+**Development changes after pre.8** apply to the following search diagnostics
+and the optional context check. Published pre.8 lacks these safeguards.
+
+- For literal Japanese or mixed-language text, use an n-gram index, for example
+  `qzt search evidence.qzt '障害' --index ngram --ngram 2 --format json`.
+  The width counts Unicode scalars. N-grams include the final LF of each line.
+  An LF followed by more query text returns no hits with
+  `incomplete_reason="query_crosses_line_boundary"`. This is an unsupported
+  query, even when `capped` is false.
+- Report field `source_footer_checksum` contains the 64 hexadecimal digits
+  to pass to `context --expect-footer-checksum` with this report's coordinates.
+- Token search matches ASCII letters, digits, underscores and hyphens.
+  JSON adds `token_keys`, the sorted, deduplicated, ASCII-lowercased keys
+  required by the query, including missing keys. For n-grams this array is
+  empty. Token queries with non-ASCII input set `ignored_non_ascii=true`
+  and warn on stderr. For example, `障害 RuntimeError` requires only
+  `runtimeerror`. A hit does not confirm the discarded text.
+- With `--sidecar`, the QZI selects the index and width. Explicit `--index`
+  and `--ngram` must agree with it. Token indexes have no n-gram width.
+  Conflicts and build-only flags (`--max-line-bytes` and `--max-build-*`)
+  exit `2`. Without a sidecar, `--ngram` requires `--index ngram`.
+- For a named hard limit, `search --format json` exits `1` with empty stdout
+  and one JSON object on stderr, for example
+  `{"error":"resource_limit_exceeded","phase":"index_build","limit":"max_build_postings","configured":8000000,"requested":8000001}`.
+  The phases are `index_build`, `query`, `posting_read` and `posting_intersection`.
+  `requested` is the amount at the failed check. It may be less than the total
+  needed to finish. Runtime caps still return a report. Text errors identify
+  the flag, including on `sidecar-rebuild`.
+- `search` and `inspect-sidecar` distinguish a source mismatch from invalid
+  QZI data and QZT read errors. Check that the inputs belong together, verify
+  the QZT independently, and rebuild a stale QZI from the verified source.
+
 | Option | Meaning and default |
 |---|---|
 | `--index token\|ngram` | In-memory raw index; default `token`. |
@@ -327,13 +359,22 @@ absence. A result cap may stop at the limit without proving more hits exist.
 
 ### `qzt context <FILE> --offset <N> --length <N> [OPTIONS]`
 
-Development source only. Feed one `search --format json` hit's
+Feed one `search --format json` hit's
 `logical_offset` and `byte_length` directly to `--offset` and `--length`.
 This read-only step needs only the QZT and requested coordinates/settings:
 
 ```sh
 qzt context evidence.qzt --offset 65344 --length 28 --before 2 --after 2 --format json
 ```
+
+**Development versions after pre.8** include `source_footer_checksum` in
+search JSON at the top level and in text metrics. Pass its 64 hex digits
+as `--expect-footer-checksum <HEX>` along with the coordinates from the same
+report. The CLI compares the opened QZT's BLAKE3 Footer Payload checksum
+before reading the excerpt. Invalid input exits `2`, a mismatch exits `1`,
+and both leave stdout empty. Omitting this option leaves the coordinates
+unbound. This check does not authenticate the source, verify the whole file
+or re-run the search. `search_query_verified` remains false.
 
 Coordinates are zero-based bytes and spans are half-open. Length must be
 positive. Bad arguments and arithmetic overflow exit `2`; an out-of-container
