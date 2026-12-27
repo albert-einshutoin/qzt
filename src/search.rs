@@ -9,8 +9,8 @@ use crate::primitives::{checked_logical_end, u64_to_usize, usize_to_u64};
 use crate::reader::{ChunkDecodeCache, QztFileReader, QztReader};
 use crate::skeleton::SkeletonDetails;
 
-// Line indexes assign consecutive ids and represent exactly one line per
-// granule. QZI v2 omits those implied fields from its fixed-size records.
+// QZI v2 can omit line metadata for the default single-line granules.
+// Grouped postings need explicit first_line and line_count fields.
 const COMPACT_LINE_GRANULE_RECORD_LEN: usize = 20;
 const LEGACY_LINE_GRANULE_RECORD_LEN: usize = 56;
 
@@ -391,7 +391,7 @@ pub struct SearchReport {
     pub planner: PlannerDecision,
     /// Semantic reason a complete answer was unavailable, independent of
     /// runtime capping. Known values describe an unindexable token query, a
-    /// short or cross-line n-gram query, or a missing key in an incomplete index.
+    /// short n-gram query, or a missing key in an incomplete index.
     pub incomplete_reason: Option<&'static str>,
 }
 
@@ -515,6 +515,14 @@ impl RawTokenIndex {
         reader: &QztFileReader<R>,
         options: TokenIndexBuildOptions,
     ) -> SearchResult<Self> {
+        Self::build_from_file_grouped(reader, options, 0)
+    }
+
+    pub(crate) fn build_from_file_grouped<R: ReadAt>(
+        reader: &QztFileReader<R>,
+        options: TokenIndexBuildOptions,
+        block_bytes: u64,
+    ) -> SearchResult<Self> {
         if options.source == SearchIndexSource::NormalizedUtf8 {
             return Err(QztError::UnsupportedIndexMode(
                 "normalized_utf8 token index",
@@ -530,6 +538,7 @@ impl RawTokenIndex {
                 options.limits,
                 |entry| reader.decode_entry(entry),
                 BuildKeys::Token,
+                block_bytes,
             )?,
         };
         Self::from_parts_detailed(
@@ -676,7 +685,7 @@ impl RawTokenIndex {
                 planner,
                 started,
                 None,
-                Some(empty_query_reason(query, false)),
+                Some(empty_query_reason(false)),
                 self.complete,
             ));
         }
@@ -742,15 +751,14 @@ impl RawTokenIndex {
         }
 
         let verification = verify_candidates(
-            &candidates,
-            details,
-            &mut |granule_id| {
-                let granule_index = u64_to_usize(granule_id)?;
+            candidates.iter().map(|granule_id| {
+                let granule_index = u64_to_usize(*granule_id)?;
                 self.granules
                     .get(granule_index)
                     .cloned()
                     .ok_or(QztError::ContainerCorrupt)
-            },
+            }),
+            details,
             read_range_cached,
             &mut |decoded, limit, left, right| {
                 verified_spans(decoded, &query_keys, limit, left, right)
@@ -846,6 +854,14 @@ impl RawNgramIndex {
         reader: &QztFileReader<R>,
         options: NgramIndexBuildOptions,
     ) -> SearchResult<Self> {
+        Self::build_from_file_grouped(reader, options, 0)
+    }
+
+    pub(crate) fn build_from_file_grouped<R: ReadAt>(
+        reader: &QztFileReader<R>,
+        options: NgramIndexBuildOptions,
+        block_bytes: u64,
+    ) -> SearchResult<Self> {
         if options.source == SearchIndexSource::NormalizedUtf8 {
             return Err(QztError::UnsupportedIndexMode(
                 "normalized_utf8 ngram index",
@@ -864,6 +880,7 @@ impl RawNgramIndex {
                 options.limits,
                 |entry| reader.decode_entry(entry),
                 BuildKeys::Ngram(options.n),
+                block_bytes,
             )?,
         };
         Self::from_parts_detailed(
@@ -1021,13 +1038,15 @@ impl RawNgramIndex {
         );
         metrics.term_lookups = usize_to_u64(query_keys.len())?;
 
-        if query_keys.is_empty() {
+        let anchor = multiline_anchor(query);
+        let boundaries = query_keys.is_empty() && anchor.is_some();
+        if query_keys.is_empty() && (!boundaries || !self.complete) {
             return Ok(early_exit_report(
                 metrics,
                 planner,
                 started,
                 None,
-                Some(empty_query_reason(query, true)),
+                Some(if boundaries { "missing_required_key_in_incomplete_index" } else { empty_query_reason(true) }),
                 self.complete,
             ));
         }
@@ -1081,15 +1100,14 @@ impl RawNgramIndex {
             .iter()
             .map(|index| self.postings[*index].as_slice())
             .collect::<Vec<_>>();
-        let candidates = intersect_postings(&posting_refs, options.max_posting_work)?;
-        metrics.candidate_granules = usize_to_u64(candidates.len())?;
-        metrics.candidate_chunks = count_candidate_chunks(
-            &self.granules,
-            &candidates,
-            &details.chunk_entries,
-            details.summary.original_size,
-        )?;
-
+        let candidates = if boundaries {
+            metrics.candidate_granules = usize_to_u64(self.granules.len())?;
+            boundary_candidates(metrics.candidate_granules, options)?
+        } else {
+            let ids = intersect_postings(&posting_refs, options.max_posting_work)?;
+            metrics.candidate_granules = usize_to_u64(ids.len())?;
+            ids
+        };
         if metrics.candidate_granules > options.max_candidate_granules {
             return Ok(early_exit_report(
                 metrics,
@@ -1111,16 +1129,21 @@ impl RawNgramIndex {
             ));
         }
 
+        let mut granules = candidates.iter().map(|id| {
+            let g = self.granules.get(u64_to_usize(*id)?).ok_or(QztError::ContainerCorrupt)?;
+            validate_granule_chunk_span(g, &details.chunk_entries, details.summary.original_size)?;
+            Ok(g.clone())
+        }).collect::<Result<Vec<_>>>()?;
+        if boundaries && granules.iter().any(|g| g.line_count != Some(1)) {
+            return Ok(early_exit_report(metrics, planner, started, None, Some(empty_query_reason(true)), self.complete));
+        }
+        if let Some(anchor) = anchor {
+            multiline_windows(&mut granules, details, query, anchor)?;
+        }
+        metrics.candidate_chunks = count_chunks(&granules)?;
         let verification = verify_candidates(
-            &candidates,
+            granules.into_iter().map(Ok),
             details,
-            &mut |granule_id| {
-                let granule_index = u64_to_usize(granule_id)?;
-                self.granules
-                    .get(granule_index)
-                    .cloned()
-                    .ok_or(QztError::ContainerCorrupt)
-            },
             read_range_cached,
             &mut |decoded, limit, _, _| substring_spans(decoded, query.as_bytes(), limit),
             false,
@@ -1302,6 +1325,7 @@ enum BuildKeys {
 struct BuildMeter {
     limits: IndexBuildLimits,
     mode: BuildKeys,
+    block_bytes: u64,
     keys: u64,
     key_bytes: u64,
     postings: u64,
@@ -1342,8 +1366,9 @@ fn build_line_index_streaming(
     limits: IndexBuildLimits,
     mut decode: impl FnMut(&ChunkEntry) -> Result<Vec<u8>>,
     keys: BuildKeys,
+    block_bytes: u64,
 ) -> SearchResult<LineIndexParts> {
-    let mut meter = BuildMeter { limits, mode: keys, keys: 0, key_bytes: 0, postings: 0 };
+    let mut meter = BuildMeter { limits, mode: keys, block_bytes, keys: 0, key_bytes: 0, postings: 0 };
     let mut postings_by_key: BTreeMap<Vec<u8>, Vec<u64>> = BTreeMap::new();
     let mut granules: Vec<SearchGranule> = Vec::new();
     let mut carry: Vec<u8> = Vec::new();
@@ -1437,22 +1462,39 @@ fn emit_line_granule(
     postings_by_key: &mut BTreeMap<Vec<u8>, Vec<u64>>,
     meter: &mut BuildMeter,
 ) -> SearchResult<()> {
-    let granule_id = usize_to_u64(granules.len())?;
-    check_limit("index_build", "max_build_granules", meter.limits.max_granules,
-        granule_id.checked_add(1).ok_or(QztError::ResourceLimitExceeded)?)?;
-    let byte_length = line_end
-        .checked_sub(line_start)
-        .ok_or(QztError::LogicalRangeOutOfBounds)?;
-    let (chunk_start, chunk_end) = chunk_span_for_range(entries, line_start, line_end)?;
-    granules.push(SearchGranule {
-        granule_id,
-        logical_offset: line_start,
-        byte_length,
-        chunk_start,
-        chunk_end,
-        first_line: Some(granule_id),
-        line_count: Some(1),
-    });
+    // Tokenize each line independently. Reusing the last posting ID lets
+    // add_key deduplicate within a group without buffering the group itself.
+    let next_id = usize_to_u64(granules.len())?;
+    let byte_length = line_end.checked_sub(line_start).ok_or(QztError::LogicalRangeOutOfBounds)?;
+    let granule_id = if let Some(last) = granules.last_mut().filter(|g| {
+        line_end.checked_sub(g.logical_offset).is_some_and(|len| len <= meter.block_bytes)
+    }) {
+        last.byte_length = line_end - last.logical_offset;
+        last.line_count = Some(last.line_count.and_then(|n| n.checked_add(1))
+            .ok_or(QztError::ResourceLimitExceeded)?);
+        last.chunk_end = chunk_span_for_range(entries, line_start, line_end)?.1;
+        last.granule_id
+    } else {
+        check_limit("index_build", "max_build_granules", meter.limits.max_granules,
+            next_id.checked_add(1).ok_or(QztError::ResourceLimitExceeded)?)?;
+        let first_line = match granules.last() {
+            None => 0,
+            Some(last) => last.first_line.zip(last.line_count)
+                .and_then(|(first, count)| first.checked_add(count))
+                .ok_or(QztError::ResourceLimitExceeded)?,
+        };
+        let (chunk_start, chunk_end) = chunk_span_for_range(entries, line_start, line_end)?;
+        granules.push(SearchGranule {
+            granule_id: next_id,
+            logical_offset: line_start,
+            byte_length,
+            chunk_start,
+            chunk_end,
+            first_line: Some(first_line),
+            line_count: Some(1),
+        });
+        next_id
+    };
     match meter.mode {
         BuildKeys::Token => {
             let mut cursor = 0;
@@ -1694,9 +1736,8 @@ type SpanMatcher<'a> = dyn FnMut(&[u8], usize, bool, bool) -> Vec<TokenSpan> + '
 /// and confirms matches against original bytes. Shared by the in-memory
 /// indexes and the file-backed sidecar search.
 pub(crate) fn verify_candidates(
-    candidates: &[u64],
+    candidates: impl IntoIterator<Item = Result<SearchGranule>>,
     details: &SkeletonDetails,
-    granule_at: &mut dyn FnMut(u64) -> Result<SearchGranule>,
     read_range_cached: RangeReadFn<'_>,
     spans_for: &mut SpanMatcher<'_>,
     token_boundaries: bool,
@@ -1708,8 +1749,8 @@ pub(crate) fn verify_candidates(
     let mut stop_reason = None;
     let mut decoded_bytes = 0_u64;
     let mut cache = ChunkDecodeCache::new();
-    for granule_id in candidates {
-        let granule = granule_at(*granule_id)?;
+    for granule in candidates {
+        let granule = granule?;
         let granule_end = granule.logical_offset.checked_add(granule.byte_length)
             .ok_or(QztError::LogicalRangeOutOfBounds)?;
         // Read the preceding byte in the same forward pass. Reading it after
@@ -2034,19 +2075,72 @@ impl SearchOptions {
     }
 }
 
-fn crosses_line(query: &str) -> bool {
-    // The final LF belongs to its line and is included in the n-gram index.
-    query.strip_suffix('\n').unwrap_or(query).contains('\n')
+// A line index never emits a key across LF. Pick the longest indexable
+// fragment (including its LF), retaining its byte position in the query.
+pub(crate) fn multiline_anchor(query: &str) -> Option<(usize, &str)> {
+    if !query.strip_suffix('\n').unwrap_or(query).contains('\n') {
+        return None;
+    }
+    let mut offset = 0;
+    query.split_inclusive('\n').map(|line| {
+        let start = offset;
+        offset += line.len();
+        (start, line)
+    }).max_by_key(|(_, line)| line.chars().count())
 }
 
-pub(crate) fn empty_query_reason(query: &str, ngram: bool) -> &'static str {
-    if !ngram {
-        "query_has_no_indexable_tokens"
-    } else if crosses_line(query) {
-        "query_crosses_line_boundary"
-    } else {
-        "query_shorter_than_ngram_n"
+pub(crate) fn empty_query_reason(ngram: bool) -> &'static str {
+    if ngram { "query_shorter_than_ngram_n" } else { "query_has_no_indexable_tokens" }
+}
+
+/// If even the longest fragment is too short, the line-start table itself
+/// supplies one possible alignment per boundary. Cap before allocating IDs.
+pub(crate) fn boundary_candidates(count: u64, options: SearchOptions) -> SearchResult<Vec<u64>> {
+    if count > options.max_candidate_granules || options.max_search_results == 0 {
+        return Ok(Vec::new());
     }
+    check_limit("posting_intersection", "max_posting_work", options.max_posting_work, count)?;
+    let mut ids = Vec::new();
+    ids.try_reserve_exact(u64_to_usize(count)?).map_err(|_| QztError::ResourceLimitExceeded)?;
+    ids.extend(0..count);
+    Ok(ids)
+}
+
+/// Convert validated posting targets to byte windows. A one-line target
+/// fixes the alignment exactly. In a grouped target, allow every position
+/// with the entire anchor in the group, including matches crossing its edges.
+pub(crate) fn multiline_windows(
+    granules: &mut Vec<SearchGranule>,
+    details: &SkeletonDetails,
+    query: &str,
+    (prefix, anchor): (usize, &str),
+) -> Result<()> {
+    let len = usize_to_u64(query.len())?;
+    let prefix = usize_to_u64(prefix)?;
+    let anchor_len = usize_to_u64(anchor.len())?;
+    let tail = len - prefix - anchor_len;
+    let size = details.summary.original_size;
+    for granule in granules.iter_mut() {
+        let end = checked_logical_end(granule.logical_offset, granule.byte_length)?;
+        let (start, stop) = if granule.line_count == Some(1) {
+            let position = if prefix == 0 { end.checked_sub(anchor_len) }
+                else { granule.logical_offset.checked_sub(prefix) };
+            let Some(start) = position.filter(|start| len <= size - start) else {
+                granule.byte_length = 0;
+                continue;
+            };
+            (start, start + len)
+        } else {
+            (granule.logical_offset.saturating_sub(prefix), end.saturating_add(tail).min(size))
+        };
+        granule.logical_offset = start;
+        granule.byte_length = stop - start;
+        (granule.chunk_start, granule.chunk_end) = chunk_span_for_range(&details.chunk_entries, start, stop)?;
+    }
+    granules.retain(|g| g.byte_length >= len);
+    granules.sort_unstable_by_key(|g| g.logical_offset);
+    granules.dedup_by_key(|g| (g.logical_offset, g.byte_length));
+    Ok(())
 }
 
 pub(crate) fn unique_query_keys(query: &str, options: SearchOptions) -> SearchResult<Vec<Vec<u8>>> {
@@ -2086,9 +2180,7 @@ pub(crate) fn ngram_keys_for_query(
     if n == 0 {
         return Err(QztError::ResourceLimitExceeded.into());
     }
-    if crosses_line(query) {
-        return Ok(Vec::new());
-    }
+    let query = multiline_anchor(query).map_or(query, |(_, anchor)| anchor);
     let char_starts = query.char_indices().map(|(offset, _)| offset)
         .chain(std::iter::once(query.len())).collect::<Vec<_>>();
     if char_starts.len().saturating_sub(1) < n {

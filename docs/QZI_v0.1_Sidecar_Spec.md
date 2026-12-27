@@ -257,6 +257,14 @@ A sidecar hit is a **candidate** only. Search MUST:
 3. Decode the overlapping original bytes from the **source QZT container**.
 4. Verify matches against those original bytes (token or n-gram rules).
 
+Post-pre.8 writers can group whole lines, using the existing explicit
+56-byte records for multi-line targets. Keys are still generated per line.
+For multiline literals the longest line fragment supplies the query keys.
+A complete single-line index may supply candidate boundaries directly if
+no fragment yields a key. The reader validates the posting target, then
+derives the verification window and its chunk span from the source table.
+Only exact matches of the entire literal are reported.
+
 Token verification requires every query token on one actual source line and
 complete token boundaries, including bytes immediately outside a granule.
 Only returned hits carry `source = verified_original_bytes`; this does not
@@ -277,7 +285,7 @@ cap may return before fetching any granule with `candidate_chunks = 0`, without
 claiming the unread records were validated. Candidate chunk counts use a sorted
 union of half-open spans, in O(g log g) time and O(g) space for g fetched
 granules, independent of span width. Hit chunk coordinates remain the validated
-range of the containing granule.
+range of the containing verification window (the granule for single-line queries).
 
 ## Fail-closed summary
 

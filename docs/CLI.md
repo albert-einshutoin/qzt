@@ -276,9 +276,25 @@ and the optional context check. Published pre.8 lacks these safeguards.
 - For literal Japanese or mixed-language text, use an n-gram index, for example
   `qzt search evidence.qzt '障害' --index ngram --ngram 2 --format json`.
   The width counts Unicode scalars. N-grams include the final LF of each line.
-  An LF followed by more query text returns no hits with
-  `incomplete_reason="query_crosses_line_boundary"`. This is an unsupported
-  query, even when `capped` is false.
+  For a multiline query, search intersects keys from the longest line
+  fragment, then checks the entire literal (including CR and LF) in the
+  original bytes. If all fragments are shorter than `n`, a complete,
+  one-line-per-record index can use the indexed line boundaries within the
+  candidate and work caps. With grouped records, use a smaller `n` if
+  `query_shorter_than_ngram_n` is reported. A single-line query still
+  needs at least `n` scalars.
+- Repeat `--query <QUERY>` to reuse the same reader and index for up to 64
+  queries including the first. Limits apply per query. JSON output is one
+  object per line in input order. Batch output is staged up to 16 MiB,
+  and a query error or overflow fails the batch before stdout is written.
+- `--context <N>` adds a `contexts` array for the first N hits (1–5 per
+  query), in hit order, or appends excerpts in text mode. Each excerpt uses
+  the same open file and the independent `context` defaults including two
+  lines on each side. Search metrics exclude excerpt reads. A context error
+  fails the command. Without this option the report schema is unchanged.
+
+  `qzt search evidence.qzt timeout --query retry --sidecar evidence.qzi --context 1 --format json`
+
 - Report field `source_footer_checksum` contains the 64 hexadecimal digits
   to pass to `context --expect-footer-checksum` with this report's coordinates.
 - Token search matches ASCII letters, digits, underscores and hyphens.
@@ -294,7 +310,7 @@ and the optional context check. Published pre.8 lacks these safeguards.
 - For a named hard limit, `search --format json` exits `1` with empty stdout
   and one JSON object on stderr, for example
   `{"error":"resource_limit_exceeded","phase":"index_build","limit":"max_build_postings","configured":8000000,"requested":8000001}`.
-  The phases are `index_build`, `query`, `posting_read` and `posting_intersection`.
+  The phases are `index_build`, `query`, `posting_read`, `posting_intersection` and `batch_output`.
   `requested` is the amount at the failed check. It may be less than the total
   needed to finish. Runtime caps still return a report. Text errors identify
   the flag, including on `sidecar-rebuild`.
@@ -455,6 +471,15 @@ does not upgrade the QZT from quick structural validation; use
 coverage; successful inspection does not prove that every match has a posting.
 
 ### `qzt sidecar-rebuild <FILE> -o <OUTPUT.qzi> [OPTIONS]`
+
+Development builds after pre.8 accept `--block-bytes <N>` (positive bytes,
+KiB, MiB or GiB). For example, `qzt sidecar-rebuild evidence.qzt -o evidence.qzi --index ngram --block-bytes 64KiB`.
+Adjacent whole lines share one posting target up to the given size. A longer
+line stands alone, subject to the same line cap. This reduces repeated
+postings and can increase bytes verified per hit. Token keys still have to
+match on one line. Granule and posting caps count groups and key/group pairs.
+Omit the option to retain one record per line. Grouping does not bound
+vocabulary or guarantee that a build fits.
 
 Published pre.7 and pre.8 binaries support the five `--max-build-*` options listed above
 for both token and n-gram indexes. Earlier public binaries do not support them.

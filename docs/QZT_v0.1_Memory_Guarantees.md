@@ -98,7 +98,13 @@ limits, and query/posting/line overruns remain errors (CLI exit 1). The
 independent `incomplete_reason` describes index/query semantic incompleteness.
 `index_complete_declared` is the index's declaration;
 `index_coverage_verified` is currently false even when the declaration is true.
-Adjacent token-boundary reads use the same logical and physical budgets.
+Adjacent token-boundary reads and expanded multiline verification windows
+use the same logical and physical budgets. Only the chosen line fragment
+contributes n-gram keys. Boundary-only queries charge work per line ID and
+check candidate limits before allocating IDs. In development builds, CLI
+batches reuse one open index across at most 64 queries. Each query has
+independent budgets. Batch stdout is limited to 16 MiB. Up to five optional
+excerpts per report use separate default context budgets per hit.
 
 ## Index construction admission (pre.7)
 
@@ -115,6 +121,12 @@ No raw-scan or alternate-builder fallback occurs on refusal.
 | `max_posting_ids` | 8,000,000 | Distinct key/line pairs across all lists; before push. Repetitions within one line are free, a new line costs another pair. |
 | `max_key_bytes` | 16 MiB | Sum of retained distinct key lengths; before new-key copy/insert. An individual scratch key must also fit this limit. |
 | `max_encoded_bytes` | 128 MiB | Transient delta postings plus 24-byte skip records, or QZI granule+dictionary+posting data sections; each phase is checked independently before encoding. |
+
+With the optional post-pre.8 `--block-bytes` setting, the record unit is
+a group of whole lines, and a posting is a distinct key/group pair. The
+builder tokenizes individual lines and coalesces posting IDs without a
+group-sized input buffer. Verification may read the entire group. Group
+size does not replace the line cap or change distinct vocabulary limits.
 
 All limits are inclusive; zero allows no elements/bytes in that unit. Empty
 raw indexes use zero retained/encoded posting bytes. An empty QZI still needs

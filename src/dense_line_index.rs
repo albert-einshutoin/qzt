@@ -191,12 +191,17 @@ impl DenseLineIndex {
     }
 
     pub fn verify_chunk(&self, chunk_index: usize, decoded: &[u8], flags: u32) -> Result<()> {
-        let expected = line_start_offsets(decoded, flags)?;
         let actual = self
             .entries
             .get(chunk_index)
             .ok_or(QztError::ChunkTableInvalid)?;
-        if actual.line_start_offsets != expected {
+        let mut stored = actual.line_start_offsets.iter();
+        for start in line_starts(decoded, flags) {
+            if stored.next() != Some(&usize_to_u64(start)?) {
+                return Err(QztError::ChunkTableInvalid);
+            }
+        }
+        if stored.next().is_some() {
             return Err(QztError::ChunkTableInvalid);
         }
         Ok(())
@@ -226,18 +231,28 @@ fn reserve_exact<T>(values: &mut Vec<T>, count: usize) -> Result<()> {
 }
 
 pub fn line_start_offsets(decoded: &[u8], flags: u32) -> Result<Vec<u64>> {
-    let mut starts = Vec::new();
-    if flags & STARTS_WITH_LINE_CONTINUATION == 0 && !decoded.is_empty() {
-        starts.push(0);
-    }
+    line_starts(decoded, flags).map(usize_to_u64).collect()
+}
 
-    for index in 0..decoded.len() {
-        if decoded[index] == b'\n' && index + 1 < decoded.len() {
-            starts.push(usize_to_u64(index + 1)?);
-        }
-    }
+/// Local line starts of one chunk, ascending: byte 0 unless the chunk is
+/// empty or continues the previous chunk's line, and the byte after each LF
+/// except a final one. A final LF's line start belongs to the next chunk,
+/// which then has no continuation flag. This is the single line-boundary
+/// rule; callers that only need the number use [`line_start_count`].
+pub(crate) fn line_starts(decoded: &[u8], flags: u32) -> impl Iterator<Item = usize> + '_ {
+    let first = (flags & STARTS_WITH_LINE_CONTINUATION == 0 && !decoded.is_empty()).then_some(0);
+    let after_lf = decoded
+        .iter()
+        .enumerate()
+        .filter(|(_, byte)| **byte == b'\n')
+        .map(|(index, _)| index + 1)
+        .filter(|start| *start < decoded.len());
+    first.into_iter().chain(after_lf)
+}
 
-    Ok(starts)
+/// Number of [`line_starts`] of one chunk, without collecting them.
+pub(crate) fn line_start_count(decoded: &[u8], flags: u32) -> Result<u64> {
+    usize_to_u64(line_starts(decoded, flags).count())
 }
 
 #[allow(clippy::cast_possible_truncation)] // value ranges guaranteed by the loop invariants

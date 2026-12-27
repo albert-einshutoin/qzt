@@ -20,7 +20,7 @@ VERIFY_FIELDS = {"ok", "level", "checked_chunks", "compressed_checksum_chunks", 
 INFO_FIELDS = {"format", "profile", "original_size", "compressed_size", "chunk_count", "line_count", "newline_mode", "zstd_level", "target_chunk_size", "max_chunk_size", "original_checksum", "dense_line_index", "document_index", "document_count", "container_id"}
 SIDECAR_FIELDS = {"index_type", "ngram_n", "complete", "high_df_per_million", "source_size_bytes", "index_size_bytes", "granule_count", "term_count", "postings_size_bytes"}
 KNOWN_CAP_REASONS = {"max_candidate_granules", "max_decoded_bytes", "max_physical_decoded_bytes", "max_physical_decoded_chunks", "max_search_results"}
-KNOWN_INCOMPLETE_REASONS = {"query_shorter_than_ngram_n", "query_crosses_line_boundary", "query_has_no_indexable_tokens", "missing_required_key_in_incomplete_index"}
+KNOWN_INCOMPLETE_REASONS = {"query_shorter_than_ngram_n", "query_has_no_indexable_tokens", "missing_required_key_in_incomplete_index"}
 
 
 def sha(data):

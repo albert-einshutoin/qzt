@@ -14,7 +14,7 @@ use qzt::{
     QztFileReader, QztFileWriter, RawNgramIndex, RawTokenIndex, SearchError, SearchIndexSource,
     SearchOptions, SearchReport, SidecarBuildOptions, SidecarIndexKind, SidecarLimits,
     TokenIndexBuildOptions, VerifyLevel, VerifyReport, WriterBuilder, WriterOptions,
-    build_search_sidecar_from_file_detailed,
+    build_search_sidecar_from_file_grouped,
 };
 
 type CliResult<T> = std::result::Result<T, CliError>;
@@ -157,6 +157,8 @@ fn print_command_help(command: &str) -> ExitCode {
             concat!(
                 "  --index token|ngram       Index kind (default: token, or the sidecar kind)\n",
                 "  --ngram <N>               N-gram width (default: 3)\n",
+                "  --query <QUERY>           Add a query (64 total, 16MiB batch output, JSON Lines)\n",
+                "  --context <N>             Show excerpts for the first 1 to 5 hits per query\n",
                 "  --sidecar <PATH>          Use QZI; explicit --index and --ngram must match\n",
                 "  --max-query-bytes <N>     Query UTF-8 byte limit (default: 4KiB)\n",
                 "  --max-query-terms <N>     Distinct query key limit (default: 256)\n",
@@ -207,6 +209,7 @@ fn print_command_help(command: &str) -> ExitCode {
             "Build a rebuildable QZI search sidecar.",
             "qzt sidecar-rebuild <FILE> -o <OUTPUT.qzi> [OPTIONS]",
             concat!(
+                "  --block-bytes <N>         Group whole lines up to N bytes per posting target\n",
                 "  -o, --output <PATH>  Output .qzi path (required)\n",
                 "  --index token|ngram  Index kind (default: token)\n",
                 "  --ngram <N>          N-gram width (default: 3)\n",
@@ -1346,13 +1349,25 @@ fn write_search_report_json(
     report: &SearchReport,
     checksum: &str,
     ignored_non_ascii: bool,
+    contexts: Option<&[String]>,
     output: &mut dyn Write,
 ) -> std::io::Result<()> {
     let query_escaped = cli_json::escape(&report.metrics.query);
     let index_kind_escaped = cli_json::escape(report.metrics.index_kind);
     let granularity_escaped = cli_json::escape(report.metrics.posting_granularity);
 
-    write!(output, "{{\"hits\":[")?;
+    write!(output, "{{")?;
+    if let Some(contexts) = contexts {
+        write!(output, "\"contexts\":[")?;
+        for (i, context) in contexts.iter().enumerate() {
+            if i > 0 {
+                write!(output, ",")?;
+            }
+            output.write_all(context.trim_end().as_bytes())?;
+        }
+        write!(output, "],")?;
+    }
+    write!(output, "\"hits\":[")?;
     for (i, hit) in report.hits.iter().enumerate() {
         if i > 0 {
             write!(output, ",")?;
@@ -1951,6 +1966,82 @@ fn set_build_limit(flag: &str, value: Option<String>, limits: &mut IndexBuildLim
     Some(())
 }
 
+fn run_search_queries(
+    reader: &QztFileReader<impl qzt::ReadAt>,
+    checksum: &str,
+    queries: &[String],
+    context_count: Option<usize>,
+    format: SearchFormat,
+    search: impl Fn(&str) -> Result<SearchReport, SearchError>,
+) -> CliResult<ExitCode> {
+    // Stage only batches. A failed later query must not leave a valid-looking
+    // prefix on stdout. Single reports retain the streaming output path.
+    const MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;
+    let batch = queries.len() > 1;
+    let mut buffer = vec![0_u8; if batch { MAX_BATCH_BYTES } else { 0 }];
+    let mut remaining = &mut buffer[..];
+    // Keep named limit errors machine-readable, even when an
+    // earlier query would have emitted a warning.
+    let mut warnings = Vec::new();
+    for query in queries {
+        let report = search(query)?;
+        let ignored = report.metrics.index_kind == "token" && !query.is_ascii();
+        let contexts = context_count
+            .map(|count| {
+                report
+                    .hits
+                    .iter()
+                    .take(count)
+                    .map(|hit| context_cli::for_hit(reader, hit, format == SearchFormat::Json))
+                    .collect::<qzt::Result<Vec<_>>>()
+            })
+            .transpose()?;
+        if ignored {
+            writeln!(
+                warnings,
+                "qzt search: warning: token search ignored non-ASCII input; use --index ngram for literal text"
+            )?;
+        }
+        if let Some(reason) = report.incomplete_reason {
+            writeln!(
+                warnings,
+                "qzt search: warning: result may be incomplete ({reason})"
+            )?;
+        }
+        let write = |output: &mut dyn Write| match format {
+            SearchFormat::Text => {
+                write_search_report_text(&report, checksum, output)?;
+                for context in contexts.iter().flatten() {
+                    output.write_all(context.as_bytes())?;
+                }
+                Ok(())
+            }
+            SearchFormat::Json => {
+                write_search_report_json(&report, checksum, ignored, contexts.as_deref(), output)
+            }
+        };
+        if !batch {
+            std::io::stderr().write_all(&warnings)?;
+            return Ok(write_stdout_with(write));
+        }
+        if let Err(error) = write(&mut remaining) {
+            if error.kind() == std::io::ErrorKind::WriteZero {
+                return Err(SearchError::Limit {
+                    phase: "batch_output",
+                    limit: "max_batch_bytes",
+                    configured: MAX_BATCH_BYTES as u64,
+                    requested: MAX_BATCH_BYTES as u64 + 1,
+                }
+                .into());
+            }
+            return Err(error.into());
+        }
+    }
+    std::io::stderr().write_all(&warnings)?;
+    let used = MAX_BATCH_BYTES - remaining.len();
+    Ok(write_stdout(&buffer[..used]))
+}
+
 fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
     let Some(path) = args.next() else {
         eprintln!("qzt search: missing file");
@@ -1961,6 +2052,8 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
         return ExitCode::from(2);
     };
 
+    let mut queries = vec![query];
+    let mut context_count = None;
     let mut options = SearchOptions::default();
     let mut index_kind = None;
     let mut ngram = None;
@@ -1971,6 +2064,24 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut format = SearchFormat::Text;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--query" => {
+                let Some(value) = args.next().filter(|_| queries.len() < 64) else {
+                    eprintln!("qzt search: --query requires a value (64 queries maximum)");
+                    return ExitCode::from(2);
+                };
+                queries.push(value);
+            }
+            "--context" => {
+                let Some(count) = args
+                    .next()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|n| (1..=5).contains(n))
+                else {
+                    eprintln!("qzt search: --context requires a hit count from 1 to 5");
+                    return ExitCode::from(2);
+                };
+                context_count = Some(count);
+            }
             flag if is_build_limit_option(flag) => {
                 if set_build_limit(flag, args.next(), &mut build_limits).is_none() {
                     eprintln!("qzt search: invalid {flag}");
@@ -2109,10 +2220,12 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
         return ExitCode::from(2);
     }
     let result: CliResult<_> = (|| {
-        options.validate_query_bytes(&query)?;
+        for query in &queries {
+            options.validate_query_bytes(query)?;
+        }
         let reader = QztFileReader::open_path(&path).map_err(SearchError::Qzt)?;
         let checksum = cli_json::hex(&reader.footer_checksum()?.value);
-        let report = if let Some(sidecar_path) = &sidecar_path {
+        if let Some(sidecar_path) = &sidecar_path {
             let sidecar = QziFileSidecar::open_path_detailed(
                 sidecar_path,
                 &reader,
@@ -2125,7 +2238,14 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
             if ngram.is_some() && (manifest.index_type != "ngram" || ngram != manifest.ngram_n) {
                 return Err(CliError::Usage("--ngram does not match --sidecar"));
             }
-            sidecar.search_detailed(&reader, &query, options)?
+            run_search_queries(
+                &reader,
+                &checksum,
+                &queries,
+                context_count,
+                format,
+                |query| sidecar.search_detailed(&reader, query, options),
+            )
         } else if index_kind == Some("ngram") {
             let index = RawNgramIndex::build_from_file_detailed(
                 &reader,
@@ -2137,7 +2257,14 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
                     ..NgramIndexBuildOptions::default()
                 },
             )?;
-            index.search_file_detailed(&reader, &query, options)?
+            run_search_queries(
+                &reader,
+                &checksum,
+                &queries,
+                context_count,
+                format,
+                |query| index.search_file_detailed(&reader, query, options),
+            )
         } else {
             let index = RawTokenIndex::build_from_file_detailed(
                 &reader,
@@ -2147,27 +2274,19 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
                     ..TokenIndexBuildOptions::default()
                 },
             )?;
-            index.search_file_detailed(&reader, &query, options)?
-        };
-        Ok((report, checksum))
+            run_search_queries(
+                &reader,
+                &checksum,
+                &queries,
+                context_count,
+                format,
+                |query| index.search_file_detailed(&reader, query, options),
+            )
+        }
     })();
 
     match result {
-        Ok((report, checksum)) => {
-            let ignored = report.metrics.index_kind == "token" && !query.is_ascii();
-            if ignored {
-                eprintln!(
-                    "qzt search: warning: token search ignored non-ASCII input; use --index ngram for literal text"
-                );
-            }
-            if let Some(reason) = report.incomplete_reason {
-                eprintln!("qzt search: warning: result may be incomplete ({reason})");
-            }
-            write_stdout_with(|output| match format {
-                SearchFormat::Text => write_search_report_text(&report, &checksum, output),
-                SearchFormat::Json => write_search_report_json(&report, &checksum, ignored, output),
-            })
-        }
+        Ok(status) => status,
         Err(CliError::Usage(message)) => {
             eprintln!("qzt search: {message}");
             ExitCode::from(2)
@@ -2197,9 +2316,21 @@ fn run_sidecar_rebuild(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut index_kind = "token";
     let mut ngram = 3_usize;
     let mut max_line_bytes = TokenIndexBuildOptions::default().max_line_bytes;
+    let mut block_bytes = 0;
     let mut build_limits = IndexBuildLimits::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--block-bytes" => {
+                let Some(value) = args
+                    .next()
+                    .and_then(|v| parse_byte_limit(&v))
+                    .filter(|n| *n > 0)
+                else {
+                    eprintln!("qzt sidecar-rebuild: invalid --block-bytes");
+                    return ExitCode::from(2);
+                };
+                block_bytes = value;
+            }
             flag if is_build_limit_option(flag) => {
                 if set_build_limit(flag, args.next(), &mut build_limits).is_none() {
                     eprintln!("qzt sidecar-rebuild: invalid {flag}");
@@ -2262,13 +2393,14 @@ fn run_sidecar_rebuild(mut args: impl Iterator<Item = String>) -> ExitCode {
     let result: CliResult<()> = (|| {
         check_output_collision(Path::new(&output_path), Inputs::Files(&[Path::new(&path)]))?;
         let reader = QztFileReader::open_path(&path)?;
-        let sidecar = build_search_sidecar_from_file_detailed(
+        let sidecar = build_search_sidecar_from_file_grouped(
             &reader,
             kind,
             SidecarBuildOptions {
                 max_line_bytes,
                 limits: build_limits,
             },
+            block_bytes,
         )?;
         write_container_atomically(Path::new(&output_path), &[Path::new(&path)], &sidecar)?;
         Ok(())

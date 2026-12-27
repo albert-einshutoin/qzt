@@ -16,7 +16,7 @@ use crate::schema::{
     required_text, required_u64_with_overflow, text_pair, Checksum,
 };
 use crate::search::{
-    charge_build, empty_query_reason, compact_line_granules_supported, count_chunks, decode_delta_varint_u64_with_limit,
+    boundary_candidates, multiline_anchor, multiline_windows, charge_build, empty_query_reason, compact_line_granules_supported, count_chunks, decode_delta_varint_u64_with_limit,
     early_exit_report, elapsed_ms, empty_search_metrics, encode_delta_varint_u64, encoded_delta_varint_size,
     intersect_postings, key_hash, ngram_keys_for_query, substring_spans, term_index_for_key,
     unique_query_keys, validate_granule_chunk_span, verified_spans, verify_candidates, NgramIndexBuildOptions, PlannerDecision,
@@ -257,19 +257,36 @@ pub fn build_search_sidecar_from_file_detailed<R: ReadAt>(
     kind: SidecarIndexKind,
     options: SidecarBuildOptions,
 ) -> SearchResult<Vec<u8>> {
+    build_search_sidecar_from_file_grouped(reader, kind, options, 0)
+}
+
+/// Groups complete adjacent lines into posting targets of at most `block_bytes`.
+/// Zero retains one line per target. A longer line stands alone and remains
+/// subject to `max_line_bytes`. Larger groups can increase verification work.
+///
+/// # Errors
+///
+/// Returns the same errors as [`build_search_sidecar_from_file_detailed`].
+pub fn build_search_sidecar_from_file_grouped<R: ReadAt>(
+    reader: &QztFileReader<R>,
+    kind: SidecarIndexKind,
+    options: SidecarBuildOptions,
+    block_bytes: u64,
+) -> SearchResult<Vec<u8>> {
     let details = reader.skeleton_details();
     let footer_checksum = reader.footer_checksum()?;
 
     let (index_type, ngram_n, complete, high_df_per_million, granules, terms, postings) = match kind
     {
         SidecarIndexKind::Token => {
-            let index = RawTokenIndex::build_from_file_detailed(
+            let index = RawTokenIndex::build_from_file_grouped(
                 reader,
                 crate::search::TokenIndexBuildOptions {
                     max_line_bytes: options.max_line_bytes,
                     limits: options.limits,
                     ..crate::search::TokenIndexBuildOptions::default()
                 },
+                block_bytes,
             )?;
             (
                 "token".to_owned(),
@@ -282,7 +299,7 @@ pub fn build_search_sidecar_from_file_detailed<R: ReadAt>(
             )
         }
         SidecarIndexKind::Ngram { n } => {
-            let index = RawNgramIndex::build_from_file_detailed(
+            let index = RawNgramIndex::build_from_file_grouped(
                 reader,
                 NgramIndexBuildOptions {
                     max_line_bytes: options.max_line_bytes,
@@ -290,6 +307,7 @@ pub fn build_search_sidecar_from_file_detailed<R: ReadAt>(
                     n,
                     ..NgramIndexBuildOptions::default()
                 },
+                block_bytes,
             )?;
             (
                 "ngram".to_owned(),
@@ -735,13 +753,15 @@ impl<R: ReadAt> QziFileSidecar<R> {
         );
         metrics.term_lookups = usize_to_u64(query_keys.len())?;
 
-        if query_keys.is_empty() {
+        let anchor = if is_ngram { multiline_anchor(query) } else { None };
+        let boundaries = query_keys.is_empty() && anchor.is_some();
+        if query_keys.is_empty() && (!boundaries || !self.manifest.complete) {
             return Ok(early_exit_report(
                 metrics,
                 planner,
                 started,
                 None,
-                Some(empty_query_reason(query, is_ngram)),
+                Some(if boundaries { "missing_required_key_in_incomplete_index" } else { empty_query_reason(is_ngram) }),
                 self.manifest.complete,
             ));
         }
@@ -812,8 +832,14 @@ impl<R: ReadAt> QziFileSidecar<R> {
             posting_lists.push(postings);
         }
         let posting_refs = posting_lists.iter().map(Vec::as_slice).collect::<Vec<_>>();
-        let candidates = intersect_postings(&posting_refs, options.max_posting_work)?;
-        metrics.candidate_granules = usize_to_u64(candidates.len())?;
+        let candidates = if boundaries {
+            metrics.candidate_granules = self.granule_count;
+            boundary_candidates(self.granule_count, options)?
+        } else {
+            let ids = intersect_postings(&posting_refs, options.max_posting_work)?;
+            metrics.candidate_granules = usize_to_u64(ids.len())?;
+            ids
+        };
 
         if metrics.candidate_granules > options.max_candidate_granules
             || options.max_search_results == 0
@@ -833,24 +859,21 @@ impl<R: ReadAt> QziFileSidecar<R> {
             ));
         }
 
-        let granules = candidates
+        let mut granules = candidates
             .iter()
             .map(|granule_id| self.fetch_granule(*granule_id, &reader.skeleton_details().chunk_entries))
             .collect::<Result<Vec<_>>>().map_err(SearchError::Sidecar)?;
+        if boundaries && granules.iter().any(|g| g.line_count != Some(1)) {
+            return Ok(early_exit_report(metrics, planner, started, None, Some(empty_query_reason(true)), self.manifest.complete));
+        }
+        if let Some(anchor) = anchor {
+            multiline_windows(&mut granules, reader.skeleton_details(), query, anchor)?;
+        }
         metrics.candidate_chunks = count_chunks(&granules)?;
 
         let verification = verify_candidates(
-            &candidates,
+            granules.into_iter().map(Ok),
             reader.skeleton_details(),
-            &mut |granule_id| {
-                let position = candidates
-                    .binary_search(&granule_id)
-                    .map_err(|_| QztError::ContainerCorrupt)?;
-                granules
-                    .get(position)
-                    .cloned()
-                    .ok_or(QztError::ContainerCorrupt)
-            },
             &mut |offset, length, cache| reader.read_range_cached(offset, length, cache),
             &mut |decoded, limit, left, right| {
                 if is_ngram {
@@ -2094,8 +2117,9 @@ mod manifest_tests {
                         memory.search(&memory_reader, "beta\nalpha", SearchOptions::default()).unwrap(),
                         file.search(&file_reader, "beta\nalpha", SearchOptions::default()).unwrap(),
                     ] {
-                        assert_eq!(report.incomplete_reason, Some("query_crosses_line_boundary"));
-                        assert_eq!(report.metrics.posting_bytes_read, 0);
+                        assert_eq!(report.incomplete_reason, None);
+                        assert!(report.metrics.posting_bytes_read > 0);
+                        assert_eq!(report.metrics.verified_matches, 0);
                         assert!(!report.capped);
                     }
                 }

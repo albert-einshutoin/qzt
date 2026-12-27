@@ -65,7 +65,7 @@ pub use search::{
 pub use sidecar::{
     QziFileSidecar, QziSidecar, SidecarBuildOptions, SidecarIndexKind, SidecarLimits,
     build_search_sidecar, build_search_sidecar_from_file, build_search_sidecar_from_file_detailed,
-    build_search_sidecar_from_file_with_options,
+    build_search_sidecar_from_file_grouped, build_search_sidecar_from_file_with_options,
 };
 #[doc(hidden)]
 pub use skeleton::open_skeleton_details;

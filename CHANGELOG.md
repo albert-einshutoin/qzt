@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-Future work after the published pre.8 preview belongs here.
+### Search and reading
+
+- Verify multiline n-gram literals across lines and chunks. When a query
+  cannot supply even one key, check indexed line boundaries where supported.
+- Add opt-in grouped QZI construction (`--block-bytes` and
+  `build_search_sidecar_from_file_grouped`), repeated `search --query` for
+  reader reuse, and `search --context` for excerpts in the same invocation.
+- Share line-start iteration across range reads, dense indexes, streaming
+  writes and deep verification. No new on-disk encoding is required.
 
 ### Release records
 
