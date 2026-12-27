@@ -1,6 +1,15 @@
 # QZT リリースチェックリスト
 
-## 公開済みpreview: pre.8
+## 技術プレビュー pre.9
+
+[pre.9 の検証と公開手順](releases/v0.1.0-pre.9-candidate.ja.md)を参照してください。
+手動の候補検証を通過したマージコミットにタグを付けます。公開物検証には同じ
+`product_sha`、Releaseの実行IDと試行番号が必要です。
+[配布ページ](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9)と
+[公開物検証の実行履歴](https://github.com/albert-einshutoin/qzt/actions/workflows/verify-published-release.yml)
+でそれぞれの状態を確認できます。タグ作成後に候補検証は再実行しません。
+
+## 以前の公開済みpreview: pre.8
 
 `v0.1.0-pre.8`は候補PR #370の正確なmerge SHA
 `858d5eeb097ce240a211ca498d88533c71a5b3f4`から公開しました。
@@ -8,7 +17,7 @@
 実Release URL検証を区別して保存します。全4 native targetのC4 archive/installer workflow、
 F1互換性、native Windows PowerShell（installerとREADME/guideのcommandそのもの）、
 公開14 assetの照合に成功しました。公開run 49187865580 attempt 1は保護された
-`release` environmentを通過しました。READMEの導入先は公開済みpre.8です。
+`release` environmentを通過しました。pre.8の導入手順は#372のマージ時点のREADMEで確認できます。
 pre.8には受理する入力を変えるreaderの破壊的変更が2件あります。`footer_checksum()`と
 QZIのsource bindingはFooter Payloadの範囲だけを対象にするため（#367）、Footer Payload
 とTrailerの間に別のbyteがあるcontainerのQZIはpre.7とpre.8の間で結び付きません。また

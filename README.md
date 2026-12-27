@@ -14,9 +14,9 @@
 
 ## Install
 
-The published CLI is [v0.1.0-pre.8](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8),
-including context. The [four-native-target verification record](docs/releases/v0.1.0-pre.8-published.md)
-binds the actual Release artifacts to their fixed source and hashes.
+Use these commands with [v0.1.0-pre.9](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9)
+once the matching assets appear on that page. Until then, see the
+[verified pre.8 install instructions](https://github.com/albert-einshutoin/qzt/blob/b0fe6563d44978cb620aac7a4e9b42fd4aa9904f/README.md#install).
 QZT v0.1 remains a technical preview. Download the archive and matching
 `.sha256` asset for your OS/architecture, verify the checksum, then extract.
 For Apple silicon (use `x86_64-apple-darwin` or
@@ -24,7 +24,7 @@ For Apple silicon (use `x86_64-apple-darwin` or
 
 ```sh
 set -eu
-release=v0.1.0-pre.8
+release=v0.1.0-pre.9
 target=aarch64-apple-darwin
 archive="qzt-${target}.tar.xz"
 base="https://github.com/albert-einshutoin/qzt/releases/download/${release}"
@@ -39,10 +39,10 @@ fi
 test "${expected}" = "${actual}"
 tar -xJf "${archive}"
 QZT_BIN="$(pwd)/qzt-${target}/qzt"
-test "$("$QZT_BIN" --version)" = 'qzt 0.1.0-pre.8'
+test "$("$QZT_BIN" --version)" = 'qzt 0.1.0-pre.9'
 ```
 
-The selected binary must report `qzt 0.1.0-pre.8`. Verify the sidecar's
+The selected binary must report `qzt 0.1.0-pre.9`. Verify the sidecar's
 authenticity through the Release and repository channel you trust. Set
 `QZT_BIN` to the extracted binary's absolute path for the tour below.
 
@@ -57,7 +57,7 @@ the extracted `qzt.exe`:
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$release = "v0.1.0-pre.8"
+$release = "v0.1.0-pre.9"
 $installDir = Join-Path ([IO.Path]::GetTempPath()) ("qzt-install-" + [Guid]::NewGuid())
 New-Item -ItemType Directory $installDir | Out-Null
 Set-Location $installDir
@@ -74,11 +74,11 @@ if ($expected -ne $actual) { throw "SHA-256 checksum mismatch" }
 Expand-Archive $archive -DestinationPath extracted
 $QztBin = (Resolve-Path "extracted/qzt.exe").Path
 $version = & $QztBin --version
-if ($LASTEXITCODE -ne 0 -or $version -ne 'qzt 0.1.0-pre.8') { throw "Wrong binary version" }
+if ($LASTEXITCODE -ne 0 -or $version -ne 'qzt 0.1.0-pre.9') { throw "Wrong binary version" }
 ```
 
-The selected [shell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.8/qzt-installer.sh)
-and [PowerShell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.8/qzt-installer.ps1)
+The selected [shell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.9/qzt-installer.sh)
+and [PowerShell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.9/qzt-installer.ps1)
 are alternatives. On macOS, the shell installer skips its own SHA-256 check if
 `sha256sum` is unavailable; use the archive and separately downloaded sidecar
 steps above, or provide `sha256sum` before running the installer. To build
@@ -86,7 +86,7 @@ steps above, or provide `sha256sum` before running the installer. To build
 Rust 1.87+:
 
 ```sh
-cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.8 --locked qzt
+cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.9 --locked qzt
 ```
 
 `cargo install qzt --version 0.1.0 --locked` is only an option after stable
@@ -97,12 +97,8 @@ cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.8 
 ## 60-second Tour
 
 For platform prerequisites and the PowerShell tour, see the
-[public workflow guide](docs/guides/public-workflow.md). The published pre.8 CLI
-includes context and passed the C4 public workflow on all four native targets.
-The literal README PowerShell installation and guide commands also passed
-natively on Windows in the same actual Release URL verification run.
-
-Use the verified pre.8 binary from above (`QZT_BIN` must be its absolute
+[public workflow guide](docs/guides/public-workflow.md).
+Use the verified pre.9 binary from above (`QZT_BIN` must be its absolute
 path). Run this in a POSIX shell with `mktemp` and `cmp`. It creates a
 disposable directory:
 
@@ -137,12 +133,12 @@ for POSIX or native PowerShell. The [C4 smoke profile](docs/guides/public-workfl
 checks selected binary hashes, context bytes, golden vectors and result contracts.
 The [pre.5 smoke](docs/guides/examples/smoke-pre5-release-tour.sh) and
 [pre.5 published verification](https://github.com/albert-einshutoin/qzt/issues/323)
-remain historical evidence, not pre.8 results.
+document earlier releases.
 
 ## CLI version and format
 
 The [CLI reference](docs/CLI.md) and operational guides below describe the
-published `v0.1.0-pre.8` binary. The QZT container format remains `qzt-0.1`,
+`v0.1.0-pre.9` binary. The QZT container format remains `qzt-0.1`,
 independent of the CLI distribution version. Search hits are checked against
 original bytes, but a sidecar's completeness claim does not establish exhaustive
 coverage; named caps return verified partial results and hard limits are errors.
@@ -339,9 +335,9 @@ No output from `diff` means the restored bytes match the source.
 
 ## CLI Reference
 
-This command map and [the CLI reference](docs/CLI.md) describe the
-published pre.8 binary and its automation contract. The [release gate](docs/releases/v0.1.0-pre.8-candidate.md)
-records candidate and published evidence; see the [published results](docs/releases/v0.1.0-pre.8-published.md). QZT format `v0.1` is not a CLI version.
+This command map and [the CLI reference](docs/CLI.md) describe the pre.9
+automation contract. See the [changes and verification steps](docs/releases/v0.1.0-pre.9-candidate.md).
+The QZT format version and CLI version are independent.
 
 ```sh
 qzt pack input.txt -o output.qzt
@@ -415,7 +411,7 @@ than the index `n` (default 3) cannot be answered by the index; instead of a
 confident empty result the CLI reports
 `incomplete_reason=query_shorter_than_ngram_n` and prints a warning.
 
-**Development builds after pre.8** can verify multiline n-gram literals,
+**Pre.9** can verify multiline n-gram literals,
 group lines for a smaller index, and return excerpts for several queries
 from one open file. See [CLI limits](docs/CLI.md) and
 [local measurements](docs/benchmarks/grouped-search.md).
@@ -504,8 +500,8 @@ an n-gram of the configured width and indexed boundaries cannot answer the query
 
 The `memory` profile requires a Document Index. With a file input, the
 published pre.8 `qzt pack --profile memory` reads the file and exits **1**.
-Development builds after pre.8 reject this option before reading input and
-exit **2**. Use `qzt pack-docs --profile memory` for file inputs,
+Pre.9 rejects this option before reading input and
+exits with code **2**. Use `qzt pack-docs --profile memory` for file inputs,
 or call `WriterBuilder::new().profile("memory").document_index(index)` from
 Rust. Choose another profile such as `core` when a Document Index is not
 required.
@@ -548,8 +544,8 @@ The [value roadmap #47](https://github.com/albert-einshutoin/qzt/issues/47),
 all its child issues #33–#46, the ten preview-hardening issues in #31, and the
 [#307 FFI audit](https://github.com/albert-einshutoin/qzt/issues/307) are
 complete. Core remains a release candidate; QZI search and the product remain
-a technical preview. The published [v0.1.0-pre.8](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8)
-binary comes from fixed tag commit `858d5eeb097ce240a211ca498d88533c71a5b3f4`; later documentation
+a technical preview. The [previous verification record](docs/releases/v0.1.0-pre.8-published.md) covers [v0.1.0-pre.8](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8)
+whose binary comes from fixed tag commit `858d5eeb097ce240a211ca498d88533c71a5b3f4`; later documentation
 and verification commits do not change that binary. [#31](https://github.com/albert-einshutoin/qzt/issues/31)
 owns current priorities and deferred work; child issues and PRs hold evidence.
 The English/Japanese [status](https://github.com/albert-einshutoin/qzt/blob/main/tasks/status.md)

@@ -1,12 +1,16 @@
-name: Verify published v0.1.0-pre.8
+name: Verify published v0.1.0-pre.9
 
 # Read-only verification of actual GitHub Release URLs. This workflow never builds
 # products, creates tags, or hosts assets.
 on:
   workflow_dispatch:
     inputs:
+      product_sha:
+        description: Full commit SHA verified by the pre.9 candidate run and tagged for publication
+        type: string
+        required: true
       release_run_id:
-        description: Exact successful tag-only release run ID for the fixed pre.8 source
+        description: Exact successful tag-only release run ID for the fixed pre.9 source
         type: string
         required: true
       release_run_attempt:
@@ -19,14 +23,14 @@ permissions:
   actions: read
 
 env:
-  TAG: v0.1.0-pre.8
-  VERSION: qzt 0.1.0-pre.8
-  PRODUCT_SHA: 858d5eeb097ce240a211ca498d88533c71a5b3f4
+  TAG: v0.1.0-pre.9
+  VERSION: qzt 0.1.0-pre.9
+  PRODUCT_SHA: ${{ inputs.product_sha }}
   RELEASE_RUN_ID: ${{ inputs.release_run_id }}
   RELEASE_RUN_ATTEMPT: ${{ inputs.release_run_attempt }}
 
 concurrency:
-  group: published-pre8-${{ github.ref }}
+  group: published-pre9-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -39,7 +43,11 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Fetch fixed product Git object
-        run: git fetch --no-tags --depth=1 origin "$PRODUCT_SHA"
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PRODUCT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$PRODUCT_SHA"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
@@ -57,7 +65,7 @@ jobs:
             --output target/published/evidence.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: published-pre8-global
+          name: published-pre9-global
           path: target/published/evidence.json
           if-no-files-found: error
           retention-days: 14
@@ -102,7 +110,7 @@ jobs:
             --output target/published/evidence.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: published-pre8-${{ matrix.target }}
+          name: published-pre9-${{ matrix.target }}
           path: target/published/evidence.json
           if-no-files-found: error
           retention-days: 14

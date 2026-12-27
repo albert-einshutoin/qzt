@@ -103,7 +103,7 @@ const GUIDES: [(&str, &str); 6] = [
 fn every_tutorial_declares_prerequisites_validation_and_limitations() {
     for (name, guide) in GUIDES {
         for required in [
-            "pre.8 CLI",
+            "pre.9 CLI",
             "15 minutes",
             "Limitations",
             "tutorial-validation.md",

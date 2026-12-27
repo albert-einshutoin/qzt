@@ -1,10 +1,9 @@
-# qzt CLI リファレンス (公開pre.8・QZT形式v0.1)
+# qzt CLI リファレンス (pre.9・QZT形式v0.1)
 
-このページはcontextを含む公開 `v0.1.0-pre.8` CLIと自動化向け契約を説明します。
+このページはcontextを含む `v0.1.0-pre.9` CLIと自動化向け契約を説明します。
 構築予算の `--max-build-*` はpre.7で公開されました。pre.6以前の公開binaryには
 存在しません。
-product sourceは `858d5eeb097ce240a211ca498d88533c71a5b3f4` です。
-[実Release検証](releases/v0.1.0-pre.8-published.md)が全4 native targetで成功しました。
+[pre.9の変更と検証手順](releases/v0.1.0-pre.9-candidate.ja.md)を参照してください。
 [固定version導入手順](../README.ja.md#install--インストール)を利用してください。
 `v0.1`はCLI配布versionではなくcontainer形式です。
 掲載例は[例の再現方法](#例の再現方法)のfixtureを使います。
@@ -87,7 +86,7 @@ filesystem上の同一性（Unixはdevice/inode、Windowsはvolume/file ID）を
 出力先がsymlinkなら、dangling symlinkも含め、参照先にかかわらず拒否します。
 
 **標準入力の注意点**　公開済みのpre.8では `qzt pack - -o archive.qzt < input.log`
-の入力ファイルを照合しません。必ず別の出力先を指定してください。開発版では、標準入力へ
+の入力ファイルを照合しません。必ず別の出力先を指定してください。pre.9では、標準入力へ
 直接リダイレクトした通常ファイルとそのハードリンクも保護します。どちらの版でも
 パイプの上流にあるファイルの同一性は確認できません。
 
@@ -123,7 +122,7 @@ filesystemやnetwork mountの種類を問わない停電耐性は保証せず、
 
 コマンドのヘルプは `qzt help <COMMAND>` または `qzt <COMMAND> --help` で表示します。
 公開pre.8は `--help` と `-h` を引数のどこに指定してもヘルプを表示します。
-pre.8以降の開発版では、コマンド直後に指定した場合だけヘルプを表示します。
+pre.9では、コマンド直後に指定した場合だけヘルプを表示します。
 例えば `qzt search data.qzt --help` はそのトークンを検索し、`qzt doc bundle.qzt -h` は
 文書ID `-h` を読み出します。
 
@@ -150,7 +149,7 @@ peak memoryはchunk bufferに加えて`O(chunk_count)`のchunk metadataを含み
 設定ほどmetadataが増えます。その他の対応設定では入力全体をメモリへ読みます。
 `qzt pack --profile memory` は必要な Document Index を作れません。
 公開pre.8ではファイルを読み込んだ後に終了コード `1` で失敗します。
-pre.8以降の開発版では入力を読む前に終了コード `2` で拒否します。
+pre.9では入力を読む前に終了コード `2` で拒否します。
 ファイルには `qzt pack-docs --profile memory`、標準入力には `--profile core` を使います。
 chunk設定、生成index、document metadataがdefault Readerの上限を超える場合は
 packをエラーにします。streaming Writerには空のrandom-access一時fileを渡します。
@@ -202,7 +201,7 @@ prefix checksumと原文全体checksumは検証しないため、証跡export前
 ### `qzt range <FILE> --bytes A:B|--lines A:B`
 
 - `--bytes A:B`は0-based半開区間`[A, B)`。
-- `--lines A:B` は1始まりで両端を含む区間 `[A, B]` です。pre.8以降の開発版では
+- `--lines A:B` は1始まりで両端を含む区間 `[A, B]` です。pre.9では
   対象チャンクをそれぞれ最大1回展開し、元の改行を保ったまま選択範囲をメモリに保持します。
 - `A <= B`、lineの`A`は1以上。選択した原文byteをstdoutへ出します。
 
@@ -234,7 +233,7 @@ Document Index entryを一覧します。Indexなしは終了`1`。JSONは
 
 検証済み原文UTF-8を検索します。
 
-**pre.8以降の開発版での変更**　次の検索診断とContextの照合機能は、公開済みの
+**pre.9での変更**　次の検索診断とContextの照合機能は、公開済みの
 pre.8には含まれません。
 
 - 日本語や英語との混在文字列をそのまま検索する場合は、まず
@@ -348,7 +347,7 @@ QZTと指定座標・設定だけが必要です。
 qzt context evidence.qzt --offset 65344 --length 28 --before 2 --after 2 --format json
 ```
 
-**pre.8以降の開発版**では、検索JSONの最上位とtextのmetricsに
+**pre.9**では、検索JSONの最上位とtextのmetricsに
 `source_footer_checksum` が含まれます。同じ検索結果の座標と一緒に、この16進64桁を
 `--expect-footer-checksum <HEX>` に渡すと、抜粋を読む前に開いたQZTのFooter Payloadの
 BLAKE3チェックサムと照合します。形式不正は終了コード `2`、不一致は `1` で、どちらも
@@ -415,7 +414,7 @@ inspection成功でも全一致箇所にpostingがあるとは証明できませ
 
 ### `qzt sidecar-rebuild <FILE> -o <OUTPUT.qzi> [OPTIONS]`
 
-pre.8以降の開発版で `--block-bytes <N>`（正のバイト数、KiB、MiB、GiB）を指定できます。
+pre.9で `--block-bytes <N>`（正のバイト数、KiB、MiB、GiB）を指定できます。
 例は `qzt sidecar-rebuild evidence.qzt -o evidence.qzi --index ngram --block-bytes 64KiB` です。
 指定サイズまで連続する行をまとめて索引に記録します。指定より長い行は単独で記録し、
 行サイズ制限も適用します。重複する記録を減らせる一方、照合時の読み取りが増える
@@ -426,7 +425,7 @@ posting数はキーとグループの組の数で計算します。省略時は�
 QZIを作ります。`--index token|ngram`（既定token）、`--ngram <N>`（既定3）、
 `--max-line-bytes <N|NKiB|NMiB|NGiB>`（既定16 MiB、LFと直前のCRを含む）、
 必須`-o, --output`。行上限超過はkey生成前に拒否します。
-pre.7とpre.8では上の5つの`--max-build-*`も同じ既定値で使えます。
+pre.7以降では上の5つの`--max-build-*`も同じ既定値で使えます。
 不正値は副作用前のexit `2`、構築超過/overflowはexit `1`。
 超過時は入力QZTと既存出力QZIを保持し、新規完成QZIを残しません。
 予算内なら既存のQZI bytes、source bindingと検索結果契約を維持します。
@@ -435,7 +434,7 @@ searchで開く際に対象containerとの対応を検証します。
 ### `qzt verify <FILE> [--quick|--normal|--deep] [--format text|json]`
 
 既定はnormalです。公開pre.8は最後に指定した検証レベルを使います。
-pre.8以降の開発版では、`--deep --quick` のように異なるレベルを併記すると
+pre.9では、`--deep --quick` のように異なるレベルを併記すると
 ファイルを開く前に終了コード `2` で拒否します。同じレベルの重複指定は可能です。
 自動化ではレベルを1つ指定し、JSONの `level` も確認してください。
 

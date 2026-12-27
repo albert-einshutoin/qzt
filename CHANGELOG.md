@@ -2,10 +2,30 @@
 
 ## Unreleased
 
+## 0.1.0-pre.9 - 2026-12-27
+
+Technical preview for macOS, Linux and Windows. QZT v0.1 and QZI v1/v2
+remain supported. No crates.io publication.
+
+### Input protection and CLI migration
+
+- Protect redirected input from accidental replacement through the same
+  path or a hard link. Keep existing archives safe in the preservation examples (#375).
+- Search reports include the source footer checksum, effective token keys
+  and ignored non-ASCII input. Check `incomplete_reason` and `capped` even
+  when the command succeeds. Strict JSON consumers must allow the new fields.
+  Use `context --expect-footer-checksum` when passing coordinates between
+  processes (#376).
+- Help flags are interpreted at the command position. Invalid
+  `pack --profile memory` exits with code 2 before reading input. Inclusive
+  line ranges now share a forward read and Rust readers expose `read_lines_raw` (#377).
+- Check canonical varuint encodings without allocating a temporary vector (#371).
+
 ### Search and reading
 
-- Verify multiline n-gram literals across lines and chunks. When a query
-  cannot supply even one key, check indexed line boundaries where supported.
+- Verify multiline n-gram literals across lines and chunks. If each line
+  fragment is shorter than the n-gram width, use indexed line boundaries
+  where available (#373).
 - Add opt-in grouped QZI construction (`--block-bytes` and
   `build_search_sidecar_from_file_grouped`), repeated `search --query` for
   reader reuse, and `search --context` for excerpts in the same invocation.
@@ -14,11 +34,11 @@
 
 ### Release records
 
-- Record the verification of the published pre.8 and keep its evidence in Git:
-  `verify-published-release.yml` now checks the actual v0.1.0-pre.8 Release URLs
-  on all four native targets, and the candidate and published JSON records are
-  stored under `docs/releases/raw/pre8/`. README, CLI reference and guides point
-  to the published pre.8. No library, CLI or format change.
+- The candidate and published JSON records for pre.8 on all four native
+  targets are stored under `docs/releases/raw/pre8/` (#372).
+- The pre.9 verifier checks the specified product SHA against the annotated
+  tag, the successful release run, the published Release and the source archive.
+  It records its own checkout separately.
 
 ## 0.1.0-pre.8 - 2026-12-14
 
