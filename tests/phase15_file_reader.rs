@@ -78,6 +78,76 @@ fn file_reader_range_reads_only_overlapping_chunks() {
 }
 
 #[test]
+fn inclusive_lines_read_each_touched_chunk_once_with_and_without_dense_index() {
+    let lines: &[&[u8]] = &[
+        b"prefix!\n",
+        b"a\n",
+        b"\n",
+        "日本語 across chunks\r\n".as_bytes(),
+        b"b\n",
+        b"c\n",
+        b"last",
+    ];
+    let input = lines.concat();
+    for dense in [false, true] {
+        for size in [8, 128] {
+            let packed = qzt::WriterBuilder::new()
+                .options(writer_options(size, size))
+                .dense_line_index(dense)
+                .pack(&input)
+                .unwrap();
+            let details = open_skeleton_details(&packed).unwrap();
+            let memory = QztReader::open(&packed).unwrap();
+            let len = packed.len() as u64;
+            let source = CountingReadAt::new(packed);
+            let reads = source.reads.clone();
+            let file = QztFileReader::open_read_at(source, len).unwrap();
+            for first in 0..lines.len() {
+                for last in first..lines.len() {
+                    let expected = lines[first..=last].concat();
+                    let offset = lines[..first].concat().len() as u64;
+                    let chunks: Vec<_> = details
+                        .chunk_entries
+                        .iter()
+                        .filter(|c| {
+                            overlaps(
+                                offset,
+                                expected.len() as u64,
+                                c.logical_offset,
+                                c.uncompressed_size,
+                            )
+                        })
+                        .map(|c| (c.physical_offset, c.compressed_size))
+                        .collect();
+                    reads.lock().unwrap().clear();
+                    assert_eq!(
+                        file.read_lines_raw(first as u64, last as u64).unwrap(),
+                        expected
+                    );
+                    assert_eq!(
+                        memory.read_lines_raw(first as u64, last as u64).unwrap(),
+                        expected
+                    );
+                    assert_eq!(
+                        *reads.lock().unwrap(),
+                        chunks,
+                        "lines {first}..={last}, size {size}, dense {dense}"
+                    );
+                }
+            }
+            reads.lock().unwrap().clear();
+            for (first, last) in [(1, 0), (0, lines.len() as u64), (0, u64::MAX)] {
+                assert_eq!(
+                    file.read_lines_raw(first, last),
+                    Err(qzt::QztError::LineOutOfRange)
+                );
+            }
+            assert!(reads.lock().unwrap().is_empty());
+        }
+    }
+}
+
+#[test]
 fn open_path_reports_io_error_for_missing_file() {
     assert_eq!(
         QztFileReader::open_path("/nonexistent/qzt-test-missing.qzt").map(|_| ()),

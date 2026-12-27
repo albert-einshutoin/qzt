@@ -23,6 +23,11 @@ These are the intended embedding APIs for v0.1:
 - `Checksum`, `VerifyLevel`, `QztError`, and `Result` for verification flows.
 - validation corpus helpers used by conformance and benchmark harnesses.
 
+In development builds after pre.8, `QztReader::read_lines_raw(first, last)` and
+`QztFileReader::read_lines_raw(first, last)` return an inclusive, zero-based
+range with original line endings. Reversed or out-of-bounds intervals return
+`QztError::LineOutOfRange`. The CLI uses one-based inclusive line numbers.
+
 Search callers should use `SearchOptions { field, ..SearchOptions::default() }`.
 Issue #292 adds fields to public `VerifyReport`: `compressed_checksum_chunks`,
 `decoded_chunks`, `original_checksum_verified`, `container_checksum_status`,
