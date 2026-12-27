@@ -93,6 +93,66 @@ jobs:
       - run: cargo test --release --locked --features internal-testing --test phase21_evidence_retrieval windows_file_backed
       - run: cargo build --release --locked
 
+  windows-dist:
+    name: Windows dist (${{ matrix.build }})
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        build: [first, second]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: ./scripts/install-cargo-dist-windows.ps1
+        shell: pwsh
+      - name: Build and run a fresh distribution without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc -Vv
+          test "$(dist --version)" = 'cargo-dist 0.31.0'
+          version="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          scripts/release-workflow-build.sh build --tag="v$version" --print=linkage --allow-dirty --output-format=json --artifacts=local --target=x86_64-pc-windows-msvc
+          cd target/distrib
+          sha256sum -c qzt-x86_64-pc-windows-msvc.zip.sha256
+          python -m zipfile -e qzt-x86_64-pc-windows-msvc.zip smoke
+          test "$(./smoke/qzt.exe --version)" = "qzt $version"
+          sha256sum smoke/qzt.exe qzt-x86_64-pc-windows-msvc.zip
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: windows-dist-${{ matrix.build }}
+          path: target/distrib/qzt-x86_64-pc-windows-msvc.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-reproducible:
+    name: Windows executable and ZIP identity
+    needs: windows-dist
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: windows-dist-*
+      - shell: bash
+        run: |
+          set -euo pipefail
+          for build in first second; do
+            cd "windows-dist-$build"
+            unzip -p qzt-x86_64-pc-windows-msvc.zip qzt.exe > qzt.exe
+            test -s qzt.exe
+            sha256sum qzt.exe qzt-x86_64-pc-windows-msvc.zip
+            cd ..
+          done
+          cmp windows-dist-{first,second}/qzt.exe
+          cmp windows-dist-{first,second}/qzt-x86_64-pc-windows-msvc.zip
+
   safe-file-output-platforms:
     name: safe file output (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

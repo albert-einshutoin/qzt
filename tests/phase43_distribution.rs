@@ -11,6 +11,7 @@ const PRE3_SMOKE: &str = include_str!("../docs/guides/examples/smoke-pre3-releas
 const PRE5_SMOKE: &str = include_str!("../docs/guides/examples/smoke-pre5-release-tour.sh");
 const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
 const CARGO_DIST_LINUX_INSTALL: &str = include_str!("../scripts/install-cargo-dist-linux.sh");
+const WINDOWS_INSTALL: &str = include_str!("../scripts/install-cargo-dist-windows.ps1");
 const RELEASE_PLAN_INSTALL: &str = include_str!("../scripts/release-plan-install.yml");
 const RELEASE_BUILD_INSTALL: &str = include_str!("../scripts/release-build-install.yml");
 const README: &str = include_str!("../README.md");
@@ -169,13 +170,21 @@ fn generated_release_workflow_has_no_branch_or_pull_request_trigger() {
         "decb01c64c12501931c3cac3111b368a7f48adf8d9e65455c08e5757b9a1fd6f",
         "fd4d8f9f07802359cbcdc52bac3abd7d5201c4b73a7cbcdd6faca2232a389f0c",
         "cd355dab0b4c02fb59038fef87655550021d07f45f1d82f947a34ef98560abb8",
-        "a14e17557b269b101405e0cc6b647581d56313c954a51c7fddd423bba21e17b2",
     ] {
         assert!(
             RELEASE_WORKFLOW.contains(digest),
             "cargo-dist archive must be digest-pinned: {digest}"
         );
     }
+    for workflow in [RELEASE_WORKFLOW, CANDIDATE_WORKFLOW, CI_WORKFLOW] {
+        assert!(workflow.contains("run: ./scripts/install-cargo-dist-windows.ps1"));
+    }
+    assert!(
+        WINDOWS_INSTALL
+            .contains("a14e17557b269b101405e0cc6b647581d56313c954a51c7fddd423bba21e17b2")
+    );
+    assert!(WINDOWS_INSTALL.contains("Get-FileHash -Algorithm SHA256"));
+    assert!(WINDOWS_INSTALL.contains("RUSTFLAGS=-Clink-arg=/Brepro"));
     for floating_action in [
         "actions/checkout@v",
         "actions/upload-artifact@v",
