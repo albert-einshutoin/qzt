@@ -11,10 +11,10 @@ use std::process::ExitCode;
 
 use qzt::{
     Checksum, DocumentSpan, IndexBuildLimits, NgramIndexBuildOptions, QziFileSidecar, QztError,
-    QztFileReader, QztFileWriter, RawNgramIndex, RawTokenIndex, ReadAt, SearchIndexSource,
-    SearchOptions, SearchReport, SidecarBuildOptions, SidecarIndexKind, TokenIndexBuildOptions,
-    VerifyLevel, VerifyReport, WriterBuilder, WriterOptions,
-    build_search_sidecar_from_file_with_options,
+    QztFileReader, QztFileWriter, RawNgramIndex, RawTokenIndex, SearchError, SearchIndexSource,
+    SearchOptions, SearchReport, SidecarBuildOptions, SidecarIndexKind, SidecarLimits,
+    TokenIndexBuildOptions, VerifyLevel, VerifyReport, WriterBuilder, WriterOptions,
+    build_search_sidecar_from_file_detailed,
 };
 
 type CliResult<T> = std::result::Result<T, CliError>;
@@ -23,6 +23,9 @@ type CliResult<T> = std::result::Result<T, CliError>;
 enum CliError {
     Io(std::io::Error),
     Qzt(QztError),
+    Search(SearchError),
+    Usage(&'static str),
+    SourceMismatch,
     ReplacementUnconfirmed(std::io::Error),
     DurabilityUnconfirmed(std::io::Error),
 }
@@ -32,6 +35,9 @@ impl fmt::Display for CliError {
         match self {
             Self::Io(error) => write!(formatter, "I/O error: {error}"),
             Self::Qzt(error) => write!(formatter, "{error}"),
+            Self::Search(error) => write!(formatter, "{error}"),
+            Self::Usage(reason) => formatter.write_str(reason),
+            Self::SourceMismatch => formatter.write_str("source footer checksum mismatch"),
             Self::ReplacementUnconfirmed(error) => write!(
                 formatter,
                 "output replacement failed or its outcome is unconfirmed; inspect the output path: {error}"
@@ -50,6 +56,12 @@ impl From<std::io::Error> for CliError {
     }
 }
 
+impl From<SearchError> for CliError {
+    fn from(error: SearchError) -> Self {
+        Self::Search(error)
+    }
+}
+
 impl From<QztError> for CliError {
     fn from(error: QztError) -> Self {
         Self::Qzt(error)
@@ -64,7 +76,8 @@ fn main() -> ExitCode {
     let remaining: Vec<String> = args.collect();
 
     if let Some(command) = command.as_deref() {
-        if remaining.iter().any(|arg| arg == "--help" || arg == "-h") {
+        // Later arguments can be literal query text, document IDs or option values.
+        if matches!(remaining.first().map(String::as_str), Some("--help" | "-h")) {
             return print_command_help(command);
         }
     }
@@ -142,9 +155,9 @@ fn print_command_help(command: &str) -> ExitCode {
             "Search original UTF-8 bytes and verify every reported hit.\nExit 0 does not prove coverage: inspect capped, stop_reason, incomplete_reason\nand index_coverage_verified (currently false), even for zero hits.",
             "qzt search <FILE> <QUERY> [OPTIONS]",
             concat!(
-                "  --index token|ngram       In-memory index kind (default: token)\n",
+                "  --index token|ngram       Index kind (default: token, or the sidecar kind)\n",
                 "  --ngram <N>               N-gram width (default: 3)\n",
-                "  --sidecar <PATH>          Use an existing QZI sidecar\n",
+                "  --sidecar <PATH>          Use QZI; explicit --index and --ngram must match\n",
                 "  --max-query-bytes <N>     Query UTF-8 byte limit (default: 4KiB)\n",
                 "  --max-query-terms <N>     Distinct query key limit (default: 256)\n",
                 "  --max-posting-bytes <N>   Encoded posting byte limit (default: 128MiB)\n",
@@ -169,6 +182,7 @@ fn print_command_help(command: &str) -> ExitCode {
             "qzt context <FILE> --offset <N> --length <N> [OPTIONS]",
             concat!(
                 "  --offset <N>                  Global zero-based hit byte offset\n",
+                "  --expect-footer-checksum <HEX>  Require source_footer_checksum from search\n",
                 "  --length <N>                  Positive hit byte length\n",
                 "  --before <N>                  Preceding lines (default: 2)\n",
                 "  --after <N>                   Following lines (default: 2)\n",
@@ -208,7 +222,7 @@ fn print_command_help(command: &str) -> ExitCode {
             "Verify container integrity at the requested level.\nQuick checks structure; normal also checks compressed checksums; deep decodes\nand checks original bytes. Success does not verify QZI or search coverage.",
             "qzt verify <FILE> [--quick|--normal|--deep] [--format text|json]",
             concat!(
-                "  --quick|--normal|--deep  Verification level (default: normal)\n",
+                "  --quick|--normal|--deep  Choose one verification level (default: normal)\n",
                 "  --format text|json       Output format (default: text)"
             ),
         ),
@@ -295,13 +309,13 @@ fn print_pack_docs_help() -> ExitCode {
             "Options:\n",
             "  -o, --output <PATH>          Output .qzt path (required)\n",
             "  --doc-id-prefix <PREFIX>     Prefix each basename document id\n",
-            "  --profile <PROFILE>           Pack profile (default: core)\n",
+            "  --profile <PROFILE>           minimal, core (default), log, archive, memory\n",
             "  --chunk-size <BYTES>          Target chunk size\n",
             "  --max-chunk-size <BYTES>      Maximum chunk size\n",
             "  --zstd-level <LEVEL>          Zstd compression level\n",
             "  --checksum blake3             Checksum algorithm (only blake3 is supported)\n",
             "  --dict none                   Dictionary mode (CLI writing not implemented)\n",
-            "  --dense-line-index on|off     Dense line index (default: on for memory profile)\n",
+            "  --dense-line-index on|off     Dense line index (automatic for memory at 2048+ lines)\n",
             "  -h, --help                    Show this help\n\n",
             "Memory: this command reads all inputs before packing and uses memory proportional to their total input size.\n",
             "        With --profile memory, the default 256 KiB target / 2 MiB maximum chunks bound small reads but may reduce compression ratio;\n",
@@ -313,7 +327,7 @@ fn print_pack_docs_help() -> ExitCode {
 }
 
 /// Exact profile list line; kept in sync with `tests/cli_help.rs` (issue #71).
-const PACK_PROFILES_LINE: &str = "Profiles: minimal, core, log, archive, memory";
+const PACK_PROFILES_LINE: &str = "Profiles: minimal, core, log, archive";
 const PACK_DOCS_MEMORY_DEFAULT_TARGET_CHUNK_SIZE: usize = 256 * 1024;
 const PACK_DOCS_MEMORY_DEFAULT_MAX_CHUNK_SIZE: usize = 2 * 1024 * 1024;
 
@@ -332,7 +346,7 @@ fn print_pack_help() -> ExitCode {
             "  --zstd-level <LEVEL>         Zstd compression level\n",
             "  --checksum blake3            Checksum algorithm (only blake3 is supported)\n",
             "  --dict none                  Dictionary mode (CLI writing not implemented)\n",
-            "  --dense-line-index on|off    Dense line index (default: on for memory profile)\n",
+            "  --dense-line-index on|off    Dense line index (default: off)\n",
             "  -h, --help                   Show this help\n\n",
             "stdin:\n",
             "  Use '-' as INPUT to read from stdin:\n",
@@ -346,18 +360,12 @@ fn print_pack_help() -> ExitCode {
     write_stdout(output.as_bytes())
 }
 
-fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
-    let args: Vec<String> = args.collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return print_pack_help();
-    }
-
-    let mut args = args.into_iter();
+fn run_pack(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut input_path = None;
     let mut output_path = None;
     let mut options = WriterOptions::default();
     let mut profile = String::from("core");
-    let mut dense_line_index = None;
+    let mut dense_line_index = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-o" | "--output" => {
@@ -393,10 +401,13 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
                     eprintln!("qzt pack: missing --profile value");
                     return ExitCode::from(2);
                 };
-                if !matches!(
-                    value.as_str(),
-                    "minimal" | "core" | "log" | "archive" | "memory"
-                ) {
+                if value == "memory" {
+                    eprintln!(
+                        "qzt pack: --profile memory requires a DocumentIndex. Use pack-docs --profile memory or WriterBuilder::document_index. For stdin use --profile core."
+                    );
+                    return ExitCode::from(2);
+                }
+                if !matches!(value.as_str(), "minimal" | "core" | "log" | "archive") {
                     eprintln!("qzt pack: invalid --profile value");
                     return ExitCode::from(2);
                 }
@@ -423,7 +434,7 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
                     eprintln!("qzt pack: invalid --dense-line-index value");
                     return ExitCode::from(2);
                 }
-                dense_line_index = Some(value == "on");
+                dense_line_index = value == "on";
             }
             _ if arg.starts_with('-') && arg != "-" => {
                 eprintln!("qzt pack: unknown option '{arg}'");
@@ -452,22 +463,14 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
     }
 
     let stdin_input = input_path == "-";
-    let dense_line_index = dense_line_index.unwrap_or(profile == "memory");
 
     // stdin is only supported on the streaming path (core profile, no dense line index).
     // Silently buffering all of stdin would defeat the memory-safety promise for large logs.
-    // Profile is checked before Dense Line Index so memory's default DLI does not mask the cause.
     if stdin_input && profile != "core" {
         eprintln!(
             "qzt pack: stdin does not support --profile {profile}; use --profile core on the streaming pack path"
         );
-        if profile == "memory" {
-            eprintln!(
-                "(for memory profile, use WriterBuilder::profile(\"memory\").document_index(...) with file-backed input)"
-            );
-        } else {
-            eprintln!("(other profiles need the whole input in memory; write to a file first)");
-        }
+        eprintln!("(other profiles need the whole input in memory; write to a file first)");
         return ExitCode::from(2);
     }
     if stdin_input && dense_line_index {
@@ -480,17 +483,19 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
 
     let result: CliResult<()> = (|| {
         let output_path = Path::new(&output_path);
-        if !stdin_input {
-            check_output_collision(output_path, &[Path::new(&input_path)])?;
-        }
+        let paths = [Path::new(&input_path)];
+        let inputs = if stdin_input {
+            Inputs::Stdin
+        } else {
+            Inputs::Files(&paths)
+        };
+        check_output_collision(output_path, inputs)?;
         if profile == "core" && !dense_line_index {
             let mut input: Box<dyn Read> = if stdin_input {
                 Box::new(std::io::stdin().lock())
             } else {
                 Box::new(std::fs::File::open(&input_path)?)
             };
-            let input_file = Path::new(&input_path);
-            let inputs: &[&Path] = if stdin_input { &[] } else { &[input_file] };
             write_atomically(output_path, inputs, true, |output| {
                 let mut writer = QztFileWriter::new(output, options)?;
                 let mut buffer = vec![0_u8; 64 * 1024];
@@ -511,19 +516,13 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
                 .profile(&profile)
                 .dense_line_index(dense_line_index)
                 .pack(&input)?;
-            write_container_atomically(output_path, &[Path::new(&input_path)], &container)?;
+            write_container_atomically(output_path, &paths, &container)?;
         }
         Ok(())
     })();
 
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(CliError::Qzt(QztError::MetadataInvalid)) if profile == "memory" => {
-            eprintln!(
-                "qzt pack: --profile memory requires a DocumentIndex; use WriterBuilder::profile(\"memory\").document_index(...)"
-            );
-            ExitCode::from(1)
-        }
         Err(error) => command_failed("pack", &error),
     }
 }
@@ -683,12 +682,7 @@ impl PackDocsArgs {
 }
 
 fn run_pack_docs(args: impl Iterator<Item = String>) -> ExitCode {
-    let args: Vec<String> = args.collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return print_pack_docs_help();
-    }
-
-    let args = match PackDocsArgs::parse(args.into_iter()) {
+    let args = match PackDocsArgs::parse(args) {
         Ok(args) => args,
         Err(error) => {
             eprintln!("qzt pack-docs: {error}");
@@ -713,7 +707,7 @@ fn pack_docs(args: PackDocsArgs) -> CliResult<()> {
         .iter()
         .map(std::path::PathBuf::as_path)
         .collect();
-    check_output_collision(Path::new(&args.output_path), &input_refs)?;
+    check_output_collision(Path::new(&args.output_path), Inputs::Files(&input_refs))?;
     let (input, spans) = load_pack_docs_input(&args)?;
     let PackDocsArgs {
         output_path,
@@ -768,13 +762,39 @@ fn write_container_atomically(
     inputs: &[&Path],
     container: &[u8],
 ) -> CliResult<()> {
-    write_atomically(output_path, inputs, false, |file| {
+    write_atomically(output_path, Inputs::Files(inputs), false, |file| {
         file.write_all(container)?;
         Ok(())
     })
 }
 
-fn check_output_collision(output_path: &Path, inputs: &[&Path]) -> CliResult<()> {
+#[derive(Clone, Copy)]
+enum Inputs<'a> {
+    Files(&'a [&'a Path]),
+    Stdin,
+}
+
+#[cfg(unix)]
+fn stdin_matches(output: &same_file::Handle) -> std::io::Result<bool> {
+    Ok(same_file::Handle::stdin()? == *output)
+}
+
+#[cfg(windows)]
+fn stdin_matches(output: &same_file::Handle) -> std::io::Result<bool> {
+    // Handle::stdin treats all Windows identity errors as non-matches. Only
+    // pipes and character devices can safely skip the disk identity check.
+    let stdin = winapi_util::HandleRef::stdin();
+    let kind = winapi_util::file::typ(&stdin)?;
+    if kind.is_pipe() || kind.is_char() {
+        return Ok(false);
+    }
+    if !kind.is_disk() {
+        return Err(std::io::Error::other("cannot determine stdin file type"));
+    }
+    Ok(same_file::Handle::from_file(stdin.as_file().try_clone()?)? == *output)
+}
+
+fn check_output_collision(output_path: &Path, inputs: Inputs<'_>) -> CliResult<()> {
     match std::fs::symlink_metadata(output_path) {
         Ok(metadata) => {
             // Replacing a symlink would replace the link itself, which is surprising
@@ -793,16 +813,28 @@ fn check_output_collision(output_path: &Path, inputs: &[&Path]) -> CliResult<()>
                 )
                 .into());
             }
-            for input in inputs {
-                if same_file::is_same_file(input, output_path)? {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!(
-                            "input and output refer to the same file: {}",
-                            input.display()
-                        ),
-                    )
-                    .into());
+            let output = same_file::Handle::from_path(output_path)?;
+            let reject_same_file = |input: &Path| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "input and output refer to the same file: {}",
+                        input.display()
+                    ),
+                )
+            };
+            match inputs {
+                Inputs::Stdin => {
+                    if stdin_matches(&output)? {
+                        return Err(reject_same_file(Path::new("stdin")).into());
+                    }
+                }
+                Inputs::Files(paths) => {
+                    for path in paths {
+                        if same_file::Handle::from_path(path)? == output {
+                            return Err(reject_same_file(path).into());
+                        }
+                    }
                 }
             }
             #[cfg(windows)]
@@ -822,7 +854,7 @@ fn check_output_collision(output_path: &Path, inputs: &[&Path]) -> CliResult<()>
 
 fn write_atomically(
     output_path: &Path,
-    inputs: &[&Path],
+    inputs: Inputs<'_>,
     read_access: bool,
     write: impl FnOnce(&mut std::fs::File) -> CliResult<()>,
 ) -> CliResult<()> {
@@ -1003,127 +1035,6 @@ fn fail_at(stage: AtomicStage) -> std::io::Result<()> {
     }
 }
 
-#[cfg(test)]
-mod atomic_output_tests {
-    use super::*;
-
-    fn attempt(
-        stage: Option<AtomicStage>,
-        output_exists: bool,
-    ) -> (CliError, Vec<u8>, Vec<u8>, Vec<std::path::PathBuf>) {
-        let root = tempfile::tempdir().unwrap();
-        let input = root.path().join("input.txt");
-        let output = root.path().join("output.txt");
-        std::fs::write(&input, b"input original").unwrap();
-        if output_exists {
-            std::fs::write(&output, b"old output").unwrap();
-        }
-        FAIL_STAGE.with(|slot| slot.set(stage));
-        let error = write_atomically(&output, &[&input], false, |file| {
-            file.write_all(b"new output")?;
-            if stage.is_none() || stage == Some(AtomicStage::Cleanup) {
-                return Err(std::io::Error::other("injected write failure").into());
-            }
-            Ok(())
-        })
-        .unwrap_err();
-        FAIL_STAGE.with(|slot| slot.set(None));
-        let output_bytes = std::fs::read(&output).unwrap_or_default();
-        let input_bytes = std::fs::read(&input).unwrap();
-        let leftovers = std::fs::read_dir(root.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| {
-                path.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .contains("qzt-tmp")
-            })
-            .collect();
-        (error, input_bytes, output_bytes, leftovers)
-    }
-
-    #[test]
-    fn failures_before_replacement_preserve_old_and_new_destinations() {
-        for stage in [
-            None,
-            Some(AtomicStage::Flush),
-            Some(AtomicStage::FileSync),
-            Some(AtomicStage::Replace),
-        ] {
-            for output_exists in [false, true] {
-                let (error, input, output, leftovers) = attempt(stage, output_exists);
-                assert!(error.to_string().contains("injected"));
-                assert_eq!(input, b"input original");
-                assert_eq!(
-                    output,
-                    if output_exists {
-                        &b"old output"[..]
-                    } else {
-                        &b""[..]
-                    }
-                );
-                assert!(
-                    leftovers.is_empty(),
-                    "temporary output remained after {stage:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn post_replace_sync_failure_reports_replacement_and_keeps_new_content() {
-        let (error, input, output, leftovers) = attempt(Some(AtomicStage::DirectorySync), true);
-        assert!(matches!(error, CliError::DurabilityUnconfirmed(_)));
-        assert!(error.to_string().contains("output replaced"));
-        assert_eq!(input, b"input original");
-        assert_eq!(output, b"new output");
-        assert_eq!(leftovers, [] as [std::path::PathBuf; 0]);
-    }
-
-    #[test]
-    fn cleanup_failure_keeps_primary_error_and_names_remaining_file() {
-        let (error, input, output, leftovers) = attempt(Some(AtomicStage::Cleanup), true);
-        let message = error.to_string();
-        assert!(message.contains("injected write failure"), "{message}");
-        assert!(
-            message.contains("failed to remove temporary output"),
-            "{message}"
-        );
-        assert_eq!(input, b"input original");
-        assert_eq!(output, b"old output");
-        assert_eq!(leftovers.len(), 1);
-        assert!(message.contains(&leftovers[0].display().to_string()));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn readonly_output_is_rejected_before_temp_creation() {
-        let root = tempfile::tempdir().unwrap();
-        let input = root.path().join("input.txt");
-        let output = root.path().join("output.txt");
-        std::fs::write(&input, b"input original").unwrap();
-        std::fs::write(&output, b"old output").unwrap();
-        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&output, permissions).unwrap();
-        FAIL_STAGE.with(|slot| slot.set(Some(AtomicStage::TempCreate)));
-        let error = write_atomically(&output, &[&input], false, |_| {
-            panic!("readonly output must be rejected before writing")
-        })
-        .unwrap_err();
-        FAIL_STAGE.with(|slot| slot.set(None));
-        assert!(error.to_string().contains("read-only"), "{error}");
-        assert_eq!(std::fs::read(&input).unwrap(), b"input original");
-        assert_eq!(std::fs::read(&output).unwrap(), b"old output");
-        assert!(std::fs::metadata(&output).unwrap().permissions().readonly());
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
-        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
-        permissions.set_readonly(false);
-        std::fs::set_permissions(&output, permissions).unwrap();
-    }
-}
-
 /// Output format requested by the caller of `qzt info`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InfoFormat {
@@ -1287,16 +1198,21 @@ fn run_export(mut args: impl Iterator<Item = String>) -> ExitCode {
 
     let result: CliResult<()> = (|| {
         if let Some(output_path) = &output_path {
-            check_output_collision(Path::new(output_path), &[Path::new(&path)])?;
+            check_output_collision(Path::new(output_path), Inputs::Files(&[Path::new(&path)]))?;
         }
         let reader = QztFileReader::open_path(&path)?;
         if let Some(output_path) = &output_path {
-            write_atomically(Path::new(output_path), &[Path::new(&path)], false, |file| {
-                let mut writer = std::io::BufWriter::new(file);
-                reader.export_to(&mut writer)?;
-                writer.flush()?;
-                Ok(())
-            })?;
+            write_atomically(
+                Path::new(output_path),
+                Inputs::Files(&[Path::new(&path)]),
+                false,
+                |file| {
+                    let mut writer = std::io::BufWriter::new(file);
+                    reader.export_to(&mut writer)?;
+                    writer.flush()?;
+                    Ok(())
+                },
+            )?;
         } else {
             let stdout = std::io::stdout();
             let mut writer = std::io::BufWriter::new(stdout.lock());
@@ -1350,7 +1266,7 @@ fn run_range(mut args: impl Iterator<Item = String>) -> ExitCode {
         };
         (|| {
             let reader = QztFileReader::open_path(&path)?;
-            Ok(read_line_range_file(&reader, start, end)?)
+            Ok(reader.read_lines_raw(start - 1, end - 1)?)
         })()
     };
 
@@ -1371,7 +1287,11 @@ enum SearchFormat {
 ///
 /// Each hit is on its own line followed by a single `metrics` line and an
 /// optional stderr warning when `incomplete_reason` is set.
-fn write_search_report_text(report: &SearchReport, output: &mut dyn Write) -> std::io::Result<()> {
+fn write_search_report_text(
+    report: &SearchReport,
+    checksum: &str,
+    output: &mut dyn Write,
+) -> std::io::Result<()> {
     for hit in &report.hits {
         writeln!(
             output,
@@ -1383,7 +1303,7 @@ fn write_search_report_text(report: &SearchReport, output: &mut dyn Write) -> st
     let query_escaped = cli_json::escape(&report.metrics.query);
     writeln!(
         output,
-        "metrics query={} index_kind={} posting_granularity={} index_size_bytes={} source_size_bytes={} index_size_ratio={:.6} term_lookups={} posting_bytes_read={} candidate_granules={} candidate_chunks={} decoded_bytes={} physical_decoded_bytes={} physical_decoded_chunks={} verified_matches={} query_time_ms={:.3} capped={} stop_reason={} index_complete_declared={} index_coverage_verified={} incomplete_reason={}",
+        "metrics query={} index_kind={} posting_granularity={} index_size_bytes={} source_size_bytes={} index_size_ratio={:.6} term_lookups={} posting_bytes_read={} candidate_granules={} candidate_chunks={} decoded_bytes={} physical_decoded_bytes={} physical_decoded_chunks={} verified_matches={} query_time_ms={:.3} capped={} stop_reason={} index_complete_declared={} index_coverage_verified={} source_footer_checksum={} incomplete_reason={}",
         query_escaped,
         report.metrics.index_kind,
         report.metrics.posting_granularity,
@@ -1403,11 +1323,9 @@ fn write_search_report_text(report: &SearchReport, output: &mut dyn Write) -> st
         report.stop_reason.unwrap_or("none"),
         report.index_complete_declared,
         report.index_coverage_verified,
+        checksum,
         report.incomplete_reason.unwrap_or("none")
     )?;
-    if let Some(reason) = report.incomplete_reason {
-        eprintln!("qzt search: warning: result may be incomplete ({reason})");
-    }
     Ok(())
 }
 
@@ -1424,7 +1342,12 @@ fn write_search_report_text(report: &SearchReport, output: &mut dyn Write) -> st
 /// Note: the `score` field from [`SearchHit`] is intentionally omitted from
 /// JSON output — it is always `None` in the current implementation and is also
 /// absent from text output.
-fn write_search_report_json(report: &SearchReport, output: &mut dyn Write) -> std::io::Result<()> {
+fn write_search_report_json(
+    report: &SearchReport,
+    checksum: &str,
+    ignored_non_ascii: bool,
+    output: &mut dyn Write,
+) -> std::io::Result<()> {
     let query_escaped = cli_json::escape(&report.metrics.query);
     let index_kind_escaped = cli_json::escape(report.metrics.index_kind);
     let granularity_escaped = cli_json::escape(report.metrics.posting_granularity);
@@ -1464,10 +1387,23 @@ fn write_search_report_json(report: &SearchReport, output: &mut dyn Write) -> st
     // Guard against NaN/inf producing invalid JSON for the f64 metric fields.
     debug_assert!(report.metrics.index_size_ratio.is_finite());
     debug_assert!(report.metrics.query_time_ms.is_finite());
+    write!(output, "],\"token_keys\":[")?;
+    if report.metrics.index_kind == "token" {
+        for (i, key) in report.planner.required_keys.iter().enumerate() {
+            if i != 0 {
+                write!(output, ",")?;
+            }
+            // Required token keys come from the ASCII query tokenizer, never the QZI dictionary.
+            let key = std::str::from_utf8(key).map_err(std::io::Error::other)?;
+            write!(output, "\"{}\"", cli_json::escape(key))?;
+        }
+    }
     writeln!(
         output,
         concat!(
             "],",
+            "\"source_footer_checksum\":\"{checksum}\",",
+            "\"ignored_non_ascii\":{ignored_non_ascii},",
             "\"metrics\":{{",
             "\"query\":\"{query}\",",
             "\"index_kind\":\"{index_kind}\",",
@@ -1492,6 +1428,8 @@ fn write_search_report_json(report: &SearchReport, output: &mut dyn Write) -> st
             "\"incomplete_reason\":{incomplete_reason}",
             "}}"
         ),
+        checksum = checksum,
+        ignored_non_ascii = ignored_non_ascii,
         query = query_escaped,
         index_kind = index_kind_escaped,
         posting_granularity = granularity_escaped,
@@ -1513,9 +1451,6 @@ fn write_search_report_json(report: &SearchReport, output: &mut dyn Write) -> st
         index_coverage_verified = report.index_coverage_verified,
         incomplete_reason = incomplete_json,
     )?;
-    if let Some(reason) = report.incomplete_reason {
-        eprintln!("qzt search: warning: result may be incomplete ({reason})");
-    }
     Ok(())
 }
 
@@ -1540,13 +1475,7 @@ fn verify_level_as_str(level: VerifyLevel) -> &'static str {
     }
 }
 
-fn run_attest(args: impl Iterator<Item = String>) -> ExitCode {
-    let args: Vec<String> = args.collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return print_attest_help();
-    }
-
-    let mut args = args.into_iter();
+fn run_attest(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut path = None;
     let mut level = VerifyLevel::Deep;
     while let Some(arg) = args.next() {
@@ -1611,13 +1540,13 @@ fn run_verify(mut args: impl Iterator<Item = String>) -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let mut level = VerifyLevel::Normal;
+    let mut level = None;
     let mut format = VerifyFormat::Text;
     while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--quick" => level = VerifyLevel::Quick,
-            "--normal" => level = VerifyLevel::Normal,
-            "--deep" => level = VerifyLevel::Deep,
+        let next = match arg.as_str() {
+            "--quick" => VerifyLevel::Quick,
+            "--normal" => VerifyLevel::Normal,
+            "--deep" => VerifyLevel::Deep,
             "--format" => {
                 let Some(value) = args.next() else {
                     eprintln!("qzt verify: missing --format value");
@@ -1633,13 +1562,21 @@ fn run_verify(mut args: impl Iterator<Item = String>) -> ExitCode {
                         return ExitCode::from(2);
                     }
                 }
+                continue;
             }
             _ => {
                 eprintln!("qzt verify: unknown option '{arg}'");
                 return ExitCode::from(2);
             }
+        };
+        if level.replace(next).is_some_and(|previous| previous != next) {
+            eprintln!(
+                "qzt verify: conflicting verification levels. Choose --quick, --normal or --deep."
+            );
+            return ExitCode::from(2);
         }
     }
+    let level = level.unwrap_or(VerifyLevel::Normal);
 
     let result: CliResult<VerifyReport> = (|| {
         let reader = QztFileReader::open_path(path)?;
@@ -1929,7 +1866,7 @@ fn run_doc(mut args: impl Iterator<Item = String>) -> ExitCode {
 
     let result: CliResult<Vec<u8>> = (|| {
         if let Some(output_path) = &output_path {
-            check_output_collision(Path::new(output_path), &[Path::new(&path)])?;
+            check_output_collision(Path::new(output_path), Inputs::Files(&[Path::new(&path)]))?;
         }
         let reader = QztFileReader::open_path(&path)?;
         let bytes = if no_verify {
@@ -2025,8 +1962,8 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
     };
 
     let mut options = SearchOptions::default();
-    let mut index_kind = "token";
-    let mut ngram = 3_usize;
+    let mut index_kind = None;
+    let mut ngram = None;
     let mut max_line_bytes = TokenIndexBuildOptions::default().max_line_bytes;
     let mut build_limits = IndexBuildLimits::default();
     let mut explicit_build_limits = false;
@@ -2046,11 +1983,21 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
                     eprintln!("qzt search: missing --index value");
                     return ExitCode::from(2);
                 };
-                if !matches!(value.as_str(), "token" | "ngram") {
-                    eprintln!("qzt search: invalid --index value");
+                let value = match value.as_str() {
+                    "token" => "token",
+                    "ngram" => "ngram",
+                    _ => {
+                        eprintln!("qzt search: invalid --index value");
+                        return ExitCode::from(2);
+                    }
+                };
+                if index_kind
+                    .replace(value)
+                    .is_some_and(|prior| prior != value)
+                {
+                    eprintln!("qzt search: conflicting --index options");
                     return ExitCode::from(2);
                 }
-                index_kind = if value == "ngram" { "ngram" } else { "token" };
             }
             "--ngram" => {
                 let Some(value) = args.next().and_then(|value| value.parse::<usize>().ok()) else {
@@ -2061,7 +2008,10 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
                     eprintln!("qzt search: invalid --ngram");
                     return ExitCode::from(2);
                 }
-                ngram = value;
+                if ngram.replace(value).is_some_and(|prior| prior != value) {
+                    eprintln!("qzt search: conflicting --ngram options");
+                    return ExitCode::from(2);
+                }
             }
             "--sidecar" => {
                 let Some(path) = args.next() else {
@@ -2076,6 +2026,7 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
                     return ExitCode::from(2);
                 };
                 max_line_bytes = value;
+                explicit_build_limits = true;
             }
             "--max-query-bytes" | "--max-posting-bytes" | "--max-physical-decoded-bytes" => {
                 let Some(value) = args.next().and_then(|value| parse_byte_limit(&value)) else {
@@ -2148,33 +2099,47 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
     }
 
     if sidecar_path.is_some() && explicit_build_limits {
-        eprintln!("qzt search: build limits cannot be used with --sidecar");
+        eprintln!(
+            "qzt search: build limits cannot be used with --sidecar (including --max-line-bytes)"
+        );
+        return ExitCode::from(2);
+    }
+    if ngram.is_some() && sidecar_path.is_none() && index_kind != Some("ngram") {
+        eprintln!("qzt search: --ngram requires --index ngram");
         return ExitCode::from(2);
     }
     let result: CliResult<_> = (|| {
-        if u64::try_from(query.len()).map_err(|_| QztError::ResourceLimitExceeded)?
-            > options.max_query_bytes
-        {
-            return Err(QztError::ResourceLimitExceeded.into());
-        }
-        let reader = QztFileReader::open_path(&path)?;
-        if let Some(sidecar_path) = &sidecar_path {
-            let sidecar = QziFileSidecar::open_path(sidecar_path, &reader)?;
-            Ok(sidecar.search(&reader, &query, options)?)
-        } else if index_kind == "ngram" {
-            let index = RawNgramIndex::build_from_file(
+        options.validate_query_bytes(&query)?;
+        let reader = QztFileReader::open_path(&path).map_err(SearchError::Qzt)?;
+        let checksum = cli_json::hex(&reader.footer_checksum()?.value);
+        let report = if let Some(sidecar_path) = &sidecar_path {
+            let sidecar = QziFileSidecar::open_path_detailed(
+                sidecar_path,
+                &reader,
+                SidecarLimits::default(),
+            )?;
+            let manifest = sidecar.manifest();
+            if index_kind.is_some_and(|kind| kind != manifest.index_type) {
+                return Err(CliError::Usage("--index does not match --sidecar"));
+            }
+            if ngram.is_some() && (manifest.index_type != "ngram" || ngram != manifest.ngram_n) {
+                return Err(CliError::Usage("--ngram does not match --sidecar"));
+            }
+            sidecar.search_detailed(&reader, &query, options)?
+        } else if index_kind == Some("ngram") {
+            let index = RawNgramIndex::build_from_file_detailed(
                 &reader,
                 NgramIndexBuildOptions {
                     source: SearchIndexSource::RawUtf8,
-                    n: ngram,
+                    n: ngram.unwrap_or(3),
                     max_line_bytes,
                     limits: build_limits,
                     ..NgramIndexBuildOptions::default()
                 },
             )?;
-            Ok(index.search_file(&reader, &query, options)?)
+            index.search_file_detailed(&reader, &query, options)?
         } else {
-            let index = RawTokenIndex::build_from_file(
+            let index = RawTokenIndex::build_from_file_detailed(
                 &reader,
                 TokenIndexBuildOptions {
                     max_line_bytes,
@@ -2182,15 +2147,42 @@ fn run_search(mut args: impl Iterator<Item = String>) -> ExitCode {
                     ..TokenIndexBuildOptions::default()
                 },
             )?;
-            Ok(index.search_file(&reader, &query, options)?)
-        }
+            index.search_file_detailed(&reader, &query, options)?
+        };
+        Ok((report, checksum))
     })();
 
     match result {
-        Ok(report) => write_stdout_with(|output| match format {
-            SearchFormat::Text => write_search_report_text(&report, output),
-            SearchFormat::Json => write_search_report_json(&report, output),
-        }),
+        Ok((report, checksum)) => {
+            let ignored = report.metrics.index_kind == "token" && !query.is_ascii();
+            if ignored {
+                eprintln!(
+                    "qzt search: warning: token search ignored non-ASCII input; use --index ngram for literal text"
+                );
+            }
+            if let Some(reason) = report.incomplete_reason {
+                eprintln!("qzt search: warning: result may be incomplete ({reason})");
+            }
+            write_stdout_with(|output| match format {
+                SearchFormat::Text => write_search_report_text(&report, &checksum, output),
+                SearchFormat::Json => write_search_report_json(&report, &checksum, ignored, output),
+            })
+        }
+        Err(CliError::Usage(message)) => {
+            eprintln!("qzt search: {message}");
+            ExitCode::from(2)
+        }
+        Err(CliError::Search(SearchError::Limit {
+            phase,
+            limit,
+            configured,
+            requested,
+        })) if matches!(format, SearchFormat::Json) => {
+            eprintln!(
+                "{{\"error\":\"resource_limit_exceeded\",\"phase\":\"{phase}\",\"limit\":\"{limit}\",\"configured\":{configured},\"requested\":{requested}}}"
+            );
+            ExitCode::from(1)
+        }
         Err(error) => command_failed("search", &error),
     }
 }
@@ -2268,9 +2260,9 @@ fn run_sidecar_rebuild(mut args: impl Iterator<Item = String>) -> ExitCode {
         SidecarIndexKind::Token
     };
     let result: CliResult<()> = (|| {
-        check_output_collision(Path::new(&output_path), &[Path::new(&path)])?;
+        check_output_collision(Path::new(&output_path), Inputs::Files(&[Path::new(&path)]))?;
         let reader = QztFileReader::open_path(&path)?;
-        let sidecar = build_search_sidecar_from_file_with_options(
+        let sidecar = build_search_sidecar_from_file_detailed(
             &reader,
             kind,
             SidecarBuildOptions {
@@ -2339,8 +2331,9 @@ fn run_inspect_sidecar(mut args: impl Iterator<Item = String>) -> ExitCode {
     };
 
     let result: CliResult<_> = (|| {
-        let reader = QztFileReader::open_path(&path)?;
-        let sidecar = QziFileSidecar::open_path(sidecar_path, &reader)?;
+        let reader = QztFileReader::open_path(&path).map_err(SearchError::Qzt)?;
+        let sidecar =
+            QziFileSidecar::open_path_detailed(sidecar_path, &reader, SidecarLimits::default())?;
         Ok(sidecar)
     })();
 
@@ -2433,18 +2426,6 @@ fn parse_byte_limit(value: &str) -> Option<u64> {
     value.parse().ok()
 }
 
-fn read_line_range_file<R: ReadAt>(
-    reader: &QztFileReader<R>,
-    start_one_based: u64,
-    end_one_based: u64,
-) -> qzt::Result<Vec<u8>> {
-    let mut output = Vec::new();
-    for line in start_one_based..=end_one_based {
-        output.extend_from_slice(&reader.read_line_raw(line - 1)?);
-    }
-    Ok(output)
-}
-
 fn write_stdout(bytes: &[u8]) -> ExitCode {
     write_stdout_with(|output| output.write_all(bytes))
 }
@@ -2464,4 +2445,125 @@ fn write_stdout_with(write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>) 
 fn command_failed(command: &str, error: &CliError) -> ExitCode {
     eprintln!("qzt {command}: {error}");
     ExitCode::from(1)
+}
+
+#[cfg(test)]
+mod atomic_output_tests {
+    use super::*;
+
+    fn attempt(
+        stage: Option<AtomicStage>,
+        output_exists: bool,
+    ) -> (CliError, Vec<u8>, Vec<u8>, Vec<std::path::PathBuf>) {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input.txt");
+        let output = root.path().join("output.txt");
+        std::fs::write(&input, b"input original").unwrap();
+        if output_exists {
+            std::fs::write(&output, b"old output").unwrap();
+        }
+        FAIL_STAGE.with(|slot| slot.set(stage));
+        let error = write_atomically(&output, Inputs::Files(&[&input]), false, |file| {
+            file.write_all(b"new output")?;
+            if stage.is_none() || stage == Some(AtomicStage::Cleanup) {
+                return Err(std::io::Error::other("injected write failure").into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        FAIL_STAGE.with(|slot| slot.set(None));
+        let output_bytes = std::fs::read(&output).unwrap_or_default();
+        let input_bytes = std::fs::read(&input).unwrap();
+        let leftovers = std::fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains("qzt-tmp")
+            })
+            .collect();
+        (error, input_bytes, output_bytes, leftovers)
+    }
+
+    #[test]
+    fn failures_before_replacement_preserve_old_and_new_destinations() {
+        for stage in [
+            None,
+            Some(AtomicStage::Flush),
+            Some(AtomicStage::FileSync),
+            Some(AtomicStage::Replace),
+        ] {
+            for output_exists in [false, true] {
+                let (error, input, output, leftovers) = attempt(stage, output_exists);
+                assert!(error.to_string().contains("injected"));
+                assert_eq!(input, b"input original");
+                assert_eq!(
+                    output,
+                    if output_exists {
+                        &b"old output"[..]
+                    } else {
+                        &b""[..]
+                    }
+                );
+                assert!(
+                    leftovers.is_empty(),
+                    "temporary output remained after {stage:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn post_replace_sync_failure_reports_replacement_and_keeps_new_content() {
+        let (error, input, output, leftovers) = attempt(Some(AtomicStage::DirectorySync), true);
+        assert!(matches!(error, CliError::DurabilityUnconfirmed(_)));
+        assert!(error.to_string().contains("output replaced"));
+        assert_eq!(input, b"input original");
+        assert_eq!(output, b"new output");
+        assert_eq!(leftovers, [] as [std::path::PathBuf; 0]);
+    }
+
+    #[test]
+    fn cleanup_failure_keeps_primary_error_and_names_remaining_file() {
+        let (error, input, output, leftovers) = attempt(Some(AtomicStage::Cleanup), true);
+        let message = error.to_string();
+        assert!(message.contains("injected write failure"), "{message}");
+        assert!(
+            message.contains("failed to remove temporary output"),
+            "{message}"
+        );
+        assert_eq!(input, b"input original");
+        assert_eq!(output, b"old output");
+        assert_eq!(leftovers.len(), 1);
+        assert!(message.contains(&leftovers[0].display().to_string()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn readonly_output_is_rejected_before_temp_creation() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input.txt");
+        let output = root.path().join("output.txt");
+        std::fs::write(&input, b"input original").unwrap();
+        std::fs::write(&output, b"old output").unwrap();
+        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&output, permissions).unwrap();
+        FAIL_STAGE.with(|slot| slot.set(Some(AtomicStage::TempCreate)));
+        let error = write_atomically(&output, Inputs::Files(&[&input]), false, |_| {
+            panic!("readonly output must be rejected before writing")
+        })
+        .unwrap_err();
+        FAIL_STAGE.with(|slot| slot.set(None));
+        assert!(error.to_string().contains("read-only"), "{error}");
+        assert_eq!(std::fs::read(&input).unwrap(), b"input original");
+        assert_eq!(std::fs::read(&output).unwrap(), b"old output");
+        assert!(std::fs::metadata(&output).unwrap().permissions().readonly());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+        let mut permissions = std::fs::metadata(&output).unwrap().permissions();
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&output, permissions).unwrap();
+    }
 }

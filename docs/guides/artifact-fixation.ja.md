@@ -1,7 +1,7 @@
 # pipeline成果物を検証可能なdocumentとして固定する
 
 **所要時間:** 15 minutes（約15分）  
-**前提:** [公開済みpre.5 CLI](../../README.ja.md)、`jq`、`sha256sum`
+**前提:** [公開済みpre.8 CLI](../../README.ja.md#install--インストール)、`jq`、`sha256sum`
 （macOSは`shasum -a 256`）。GitHub Actionsと`minisign`は任意です。
 以下の`qzt-attestation-v1`判定はこの公開版で利用できます。
 [CLIリファレンス](../CLI.ja.md)を参照してください。
@@ -214,5 +214,4 @@ trap - EXIT
   workflow log/artifactのviewerを制限し、retention/deletion、repository access control、
   encryption policyを適用します。
 
-コマンドとYAML parseは検証済みです。
-[tutorial validation record](tutorial-validation.md)を参照してください。
+過去の検証条件と結果は [検証記録](tutorial-validation.md) を参照してください。

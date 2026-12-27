@@ -348,6 +348,7 @@ dependencies = [
  "same-file",
  "serde_json",
  "tempfile",
+ "winapi-util",
  "zstd",
 ]
 

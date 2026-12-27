@@ -249,18 +249,24 @@ fn pack_memory_profile_error_explains_the_document_index_requirement() {
     let output = base.join("output.qzt");
     fs::write(&input, b"memory profile\n").expect("write input");
 
-    let result = run(&[
-        "pack",
-        input.to_str().unwrap(),
-        "--profile",
-        "memory",
-        "-o",
-        output.to_str().unwrap(),
-    ]);
-    assert_eq!(result.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains("DocumentIndex"), "{stderr}");
-    assert!(stderr.contains("WriterBuilder"), "{stderr}");
+    fs::write(&output, b"keep").unwrap();
+    for path in [input, base.join("missing.txt")] {
+        let result = run(&[
+            "pack",
+            path.to_str().unwrap(),
+            "--profile",
+            "memory",
+            "-o",
+            output.to_str().unwrap(),
+        ]);
+        assert_eq!(result.status.code(), Some(2));
+        assert_eq!(result.stdout, [] as [u8; 0]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        for hint in ["DocumentIndex", "pack-docs", "WriterBuilder"] {
+            assert!(stderr.contains(hint), "{stderr}");
+        }
+        assert_eq!(fs::read(&output).unwrap(), b"keep");
+    }
     let _ = fs::remove_dir_all(base);
 }
 

@@ -196,10 +196,11 @@ zero-hit search does not prove that the source contains no match.
 QZT v0.1 is a reference implementation focused on spec coverage and correctness.
 Known limitations before production use:
 
-- **Index build memory scales with vocabulary**: every CLI command, including
-  `qzt search --sidecar`, now runs on the bounded-memory `QztFileReader`, and
-  sidecar search fetches only the queried posting lists and candidate granule
-  records (42 MB / 400K-line corpus: rare query 518 MB → 9.8 MB max RSS).
+- **Memory use depends on the command.** By default, `pack` streams the input
+  and retains chunk metadata. `pack-docs` reads all inputs into memory.
+  `range` buffers the requested bytes. `search --sidecar` reads selected
+  posting lists and candidate granules, but opening the QZI still checks
+  section checksums and loads the dictionary.
   Building an index (`qzt sidecar-rebuild`, or `qzt search` without
   `--sidecar`) still holds the full posting map in memory — roughly the
   sidecar size expanded — so build sidecars on a machine sized for the corpus.
@@ -354,11 +355,11 @@ qzt export output.qzt -o restored.txt
 qzt range output.qzt --bytes 0:1024
 qzt range output.qzt --lines 1:10
 qzt line output.qzt 1
-qzt docs output.qzt
-qzt docs output.qzt --format json
-qzt doc output.qzt report-2026-06
-qzt doc output.qzt report-2026-06 -o out.txt
-qzt doc output.qzt report-2026-06 --no-verify
+qzt docs bundle.qzt
+qzt docs bundle.qzt --format json
+qzt doc bundle.qzt report.txt
+qzt doc bundle.qzt report.txt -o out.txt
+qzt doc bundle.qzt report.txt --no-verify
 qzt verify output.qzt --deep
 qzt sidecar-rebuild output.qzt -o output.qzt.qzi
 qzt search output.qzt "error" --sidecar output.qzt.qzi
@@ -491,9 +492,10 @@ than the configured `n`. Use n-gram search for substring or CJK-style input.
 
 ### Memory profile requires a Document Index
 
-The `memory` profile requires a Document Index at pack time. `qzt pack` cannot
-supply one, so `qzt pack --profile memory` fails with exit code **1** and
-points to `WriterBuilder`. Use `qzt pack-docs --profile memory` for file inputs,
+The `memory` profile requires a Document Index. With a file input, the
+published pre.8 `qzt pack --profile memory` reads the file and exits **1**.
+Development builds after pre.8 reject this option before reading input and
+exit **2**. Use `qzt pack-docs --profile memory` for file inputs,
 or call `WriterBuilder::new().profile("memory").document_index(index)` from
 Rust. Choose another profile such as `core` when a Document Index is not
 required.

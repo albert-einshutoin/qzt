@@ -431,9 +431,18 @@ impl QztReader {
     /// Returns [`QztError::LineOutOfRange`] when the line is unavailable, or an
     /// integrity, decompression, or resource-limit error during restoration.
     pub fn read_line_raw(&self, line_zero_based: u64) -> Result<Vec<u8>> {
-        read_line_from_entries(&self.details, line_zero_based, |entry| {
-            self.decode_entry(entry)
-        })
+        self.read_lines_raw(line_zero_based, line_zero_based)
+    }
+
+    /// Restores the inclusive zero-based line interval, preserving original line endings.
+    /// Each overlapping chunk is decoded at most once. The result is buffered in memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QztError::LineOutOfRange`] for a reversed or unavailable interval,
+    /// or the same restoration errors as [`Self::read_line_raw`].
+    pub fn read_lines_raw(&self, first: u64, last: u64) -> Result<Vec<u8>> {
+        read_lines_from_entries(&self.details, first, last, |entry| self.decode_entry(entry))
     }
 
     /// Restores one zero-based logical line as UTF-8 text, including its line ending when present.
@@ -792,9 +801,18 @@ impl<R: ReadAt> QztFileReader<R> {
     /// Returns [`QztError::LineOutOfRange`] when unavailable, or an integrity,
     /// decompression, resource-limit, or source I/O error.
     pub fn read_line_raw(&self, line_zero_based: u64) -> Result<Vec<u8>> {
-        read_line_from_entries(&self.details, line_zero_based, |entry| {
-            self.decode_entry(entry)
-        })
+        self.read_lines_raw(line_zero_based, line_zero_based)
+    }
+
+    /// Restores the inclusive zero-based line interval, preserving original line endings.
+    /// Each overlapping chunk is decoded at most once. The result is buffered in memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QztError::LineOutOfRange`] for a reversed or unavailable interval,
+    /// or the same restoration errors as [`Self::read_line_raw`].
+    pub fn read_lines_raw(&self, first: u64, last: u64) -> Result<Vec<u8>> {
+        read_lines_from_entries(&self.details, first, last, |entry| self.decode_entry(entry))
     }
 
     /// Restores one zero-based logical line as UTF-8 text, including its line ending when present.
@@ -1243,47 +1261,110 @@ fn read_ranges_verified_from_entries(
     Ok(outputs)
 }
 
-fn read_line_from_entries(
+fn read_lines_from_entries(
     details: &SkeletonDetails,
-    line_zero_based: u64,
+    first: u64,
+    last: u64,
     mut decode_entry: impl FnMut(&ChunkEntry) -> Result<Vec<u8>>,
 ) -> Result<Vec<u8>> {
-    if line_zero_based >= details.summary.line_count {
+    if first > last || last >= details.summary.line_count {
         return Err(QztError::LineOutOfRange);
     }
 
-    let start_index = line_start_chunk_index(&details.chunk_entries, line_zero_based)?;
-    let start_entry = details
-        .chunk_entries
-        .get(start_index)
-        .ok_or(QztError::LineOutOfRange)?;
-    let start_decoded = decode_entry(start_entry)?;
-    let local_index = usize::try_from(line_zero_based - start_entry.first_line)
-        .map_err(|_| QztError::LineOutOfRange)?;
-    let local_start = if let Some(dense) = &details.dense_line_index {
-        u64_to_usize(dense.line_start_offset(start_index, local_index)?)?
-    } else {
-        line_starts(&start_decoded, start_entry.flags)
-            .nth(local_index)
-            .ok_or(QztError::LineOutOfRange)?
-    };
-
+    let start_index = line_start_chunk_index(&details.chunk_entries, first)?;
+    let mut next_start = first;
+    let mut continued = false;
     let mut output = Vec::new();
-    if append_until_lf(&start_decoded, local_start, &mut output) {
-        return Ok(output);
-    }
-
-    let mut current_index = start_index + 1;
-    while let Some(entry) = details.chunk_entries.get(current_index) {
-        let decoded = decode_entry(entry)?;
-        let found_end = append_until_lf(&decoded, 0, &mut output);
-        if found_end {
-            return Ok(output);
+    for (index, entry) in details.chunk_entries.iter().enumerate().skip(start_index) {
+        // Open checks table continuity, but only decoded bytes can confirm the boundary.
+        let starts_mid_line = entry.flags & STARTS_WITH_LINE_CONTINUATION != 0;
+        if index != start_index && (entry.first_line != next_start || starts_mid_line != continued) {
+            return Err(QztError::ChunkTableInvalid);
         }
-        current_index += 1;
+        let decoded = decode_entry(entry)?;
+        let start = if index == start_index {
+            let local = u64_to_usize(first - entry.first_line)?;
+            if let Some(dense) = &details.dense_line_index {
+                u64_to_usize(dense.line_start_offset(index, local)?)?
+            } else {
+                line_starts(&decoded, entry.flags)
+                    .nth(local)
+                    .ok_or(QztError::LineOutOfRange)?
+            }
+        } else {
+            0
+        };
+
+        // Only LF ends a line. A line can span chunks and CRLF must stay intact.
+        let bytes = decoded.get(start..).ok_or(QztError::ChunkTableInvalid)?;
+        if index == start_index
+            && ((start == 0 && starts_mid_line) || (start > 0 && decoded[start - 1] != b'\n'))
+        {
+            return Err(QztError::ChunkTableInvalid);
+        }
+        let mut offset = start;
+        for part in bytes.split_inclusive(|&byte| byte == b'\n') {
+            if !continued {
+                let local = next_start - entry.first_line;
+                if local >= entry.line_count {
+                    return Err(QztError::ChunkTableInvalid);
+                }
+                if let Some(dense) = &details.dense_line_index {
+                    let declared = dense.line_start_offset(index, u64_to_usize(local)?)?;
+                    if declared != usize_to_u64(offset)? {
+                        return Err(QztError::ChunkTableInvalid);
+                    }
+                }
+                next_start += 1;
+            }
+            offset += part.len();
+            continued = !part.ends_with(b"\n");
+            if !continued && next_start > last {
+                output.extend_from_slice(&decoded[start..offset]);
+                return Ok(output);
+            }
+        }
+        output.extend_from_slice(bytes);
     }
 
-    Ok(output)
+    // Only the last, non-empty line may lack a terminating LF.
+    if continued && next_start == last + 1 && next_start == details.summary.line_count {
+        Ok(output)
+    } else {
+        Err(QztError::ChunkTableInvalid)
+    }
+}
+
+#[test]
+fn line_ranges_reject_misplaced_line_starts() {
+    let mut options = crate::WriterOptions::default();
+    options.chunker.target_chunk_size = 4;
+    options.chunker.max_chunk_size = 4;
+    let data = crate::WriterBuilder::new().options(options).pack(b"abc\nb\nc\n").unwrap();
+    let mut reader = QztReader::open(&data).unwrap();
+    assert_eq!(reader.details.chunk_entries.len(), 2);
+    assert_eq!(reader.read_lines_raw(0, 1).unwrap(), b"abc\nb\n");
+
+    // Preserve the total and first_line continuity, but declare a start in the wrong chunk.
+    let chunks = &mut reader.details.chunk_entries;
+    chunks[0].line_count = 2;
+    chunks[1].first_line = 2;
+    chunks[1].line_count = 1;
+    assert_eq!(reader.read_lines_raw(0, 1), Err(QztError::ChunkTableInvalid));
+
+    let mut reader = QztReader::open(data).unwrap();
+    reader.details.chunk_entries[1].flags = STARTS_WITH_LINE_CONTINUATION;
+    assert_eq!(reader.read_lines_raw(0, 1), Err(QztError::ChunkTableInvalid));
+}
+
+#[test]
+fn line_ranges_check_dense_offsets_inside_the_requested_interval() {
+    let data = crate::WriterBuilder::new().dense_line_index(true).pack(b"a\nbc\nd\n").unwrap();
+    let mut reader = QztReader::open(data).unwrap();
+    let dense = reader.details.dense_line_index.as_mut().unwrap();
+    dense.entries[0].line_start_offsets[1] = 3;
+    assert_eq!(reader.read_lines_raw(0, 1), Err(QztError::ChunkTableInvalid));
+    assert_eq!(reader.read_line_raw(1), Err(QztError::ChunkTableInvalid));
 }
 
 fn verify_deep_entries(
@@ -1478,16 +1559,6 @@ fn line_start_chunk_index(entries: &[ChunkEntry], line_zero_based: u64) -> Resul
     } else {
         Err(QztError::LineOutOfRange)
     }
-}
-
-fn append_until_lf(decoded: &[u8], start: usize, output: &mut Vec<u8>) -> bool {
-    for byte in &decoded[start..] {
-        output.push(*byte);
-        if *byte == b'\n' {
-            return true;
-        }
-    }
-    false
 }
 
 fn verify_document_index_ranges(

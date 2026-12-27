@@ -7,6 +7,83 @@ mod support;
 use support::{assert_success, output_success};
 
 #[test]
+fn help_flags_in_query_and_document_id_are_literal_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        output_success(
+            Command::new(env!("CARGO_BIN_EXE_qzt"))
+                .current_dir(dir.path())
+                .args(args),
+        )
+    };
+    for flag in ["-h", "--help"] {
+        fs::write(dir.path().join(flag), format!("{flag}\n")).unwrap();
+    }
+    run(&["pack-docs", "./-h", "./--help", "-o", "bundle.qzt"]);
+    for flag in ["-h", "--help"] {
+        let raw = run(&[
+            "search",
+            "bundle.qzt",
+            flag,
+            "--index",
+            "ngram",
+            "--ngram",
+            "2",
+            "--format",
+            "json",
+        ]);
+        let report: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(report["metrics"]["query"], flag);
+        // The literal "-h" also occurs inside "--help".
+        let expected_hits = if flag == "-h" { 2 } else { 1 };
+        assert_eq!(report["hits"].as_array().unwrap().len(), expected_hits);
+        assert_eq!(
+            run(&["doc", "bundle.qzt", flag]),
+            format!("{flag}\n").as_bytes()
+        );
+        assert!(run(&["doc", flag]).starts_with(b"qzt "));
+    }
+}
+
+#[test]
+fn verify_accepts_repeated_levels_and_rejects_conflicts_before_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let packed = dir.path().join("valid.qzt");
+    fs::write(
+        &packed,
+        qzt::pack_bytes(b"verify\n", qzt::WriterOptions::default()).unwrap(),
+    )
+    .unwrap();
+    let deep = output_success(
+        Command::new(env!("CARGO_BIN_EXE_qzt"))
+            .arg("verify")
+            .arg(&packed)
+            .args(["--deep", "--deep", "--format", "json"]),
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&deep).unwrap()["level"],
+        "deep"
+    );
+
+    let levels = ["--quick", "--normal", "--deep"];
+    for first in levels {
+        for second in levels {
+            if first == second {
+                continue;
+            }
+            let out = Command::new(env!("CARGO_BIN_EXE_qzt"))
+                .current_dir(dir.path())
+                .args(["verify", "missing.qzt", first, "--format", "json", second])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(2), "{first} {second}");
+            assert_eq!(out.stdout, [] as [u8; 0]);
+            assert!(String::from_utf8_lossy(&out.stderr).contains("conflicting"));
+        }
+    }
+}
+
+#[test]
 fn line_stdout_is_byte_identical_to_the_same_single_line_range() {
     let base = crate::support::secure_temp_root()
         .join(format!("qzt-line-range-equality-{}", std::process::id()));
@@ -23,6 +100,21 @@ fn line_stdout_is_byte_identical_to_the_same_single_line_range() {
             .arg("-o")
             .arg(&packed),
     );
+
+    let range = |interval: &str| {
+        Command::new(env!("CARGO_BIN_EXE_qzt"))
+            .arg("range")
+            .arg(&packed)
+            .args(["--lines", interval])
+            .output()
+            .unwrap()
+    };
+    let suffix = range("2:3");
+    assert!(suffix.status.success());
+    assert_eq!(suffix.stdout, lines[1..].concat());
+    let invalid = range("1:4");
+    assert_eq!(invalid.status.code(), Some(1));
+    assert_eq!(invalid.stdout, [] as [u8; 0]);
 
     for (line_number, expected) in (1_u64..).zip(lines) {
         let line_stdout = output_success(

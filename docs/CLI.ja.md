@@ -5,7 +5,7 @@
 存在しません。
 product sourceは `858d5eeb097ce240a211ca498d88533c71a5b3f4` です。
 [実Release検証](releases/v0.1.0-pre.8-published.md)が全4 native targetで成功しました。
-[固定version導入手順](../README.ja.md#install)を利用してください。
+[固定version導入手順](../README.ja.md#install--インストール)を利用してください。
 `v0.1`はCLI配布versionではなくcontainer形式です。
 掲載例は[例の再現方法](#例の再現方法)のfixtureを使います。
 
@@ -80,11 +80,16 @@ stdoutへ出す`verify --format json`の例外は、上のstdout/stderr契約に
 
 ### file出力の保護
 
-`pack`、`pack-docs`、`export`、`doc`、`sidecar-rebuild`は、いずれかの入力と
+`pack`、`pack-docs`、`export`、`doc`、`sidecar-rebuild`は、パスで指定した入力と
 同じfileを出力先に指定すると書込み前に拒否します。入力側のlinkをたどり、
 filesystem上の同一性（Unixはdevice/inode、Windowsはvolume/file ID）を比較するため、
 相対/絶対path、hard link、case-insensitive filesystemの大文字小文字違いも対象です。
 出力先がsymlinkなら、dangling symlinkも含め、参照先にかかわらず拒否します。
+
+**標準入力の注意点**　公開済みのpre.8では `qzt pack - -o archive.qzt < input.log`
+の入力ファイルを照合しません。必ず別の出力先を指定してください。開発版では、標準入力へ
+直接リダイレクトした通常ファイルとそのハードリンクも保護します。どちらの版でも
+パイプの上流にあるファイルの同一性は確認できません。
 
 これらのcommandは出力先と同じdirectoryに一意な一時fileを作り、既存出力の
 modeとアクセスACLを引き継ぎます。書込み・検証・flush・file syncに成功してから
@@ -116,6 +121,12 @@ filesystemやnetwork mountの種類を問わない停電耐性は保証せず、
 `help`, `-h`, `--help`はtop-level helpを表示して終了`0`です。`-V`と
 `--version`、および`version` commandは`qzt <version>`を表示して終了`0`です。
 
+コマンドのヘルプは `qzt help <COMMAND>` または `qzt <COMMAND> --help` で表示します。
+公開pre.8は `--help` と `-h` を引数のどこに指定してもヘルプを表示します。
+pre.8以降の開発版では、コマンド直後に指定した場合だけヘルプを表示します。
+例えば `qzt search data.qzt --help` はそのトークンを検索し、`qzt doc bundle.qzt -h` は
+文書ID `-h` を読み出します。
+
 ### `qzt pack <INPUT|-> -o <OUTPUT> [OPTIONS]`
 
 1つのUTF-8 byte streamを固定します。optionは`INPUT`の前後どちらにも指定できます。
@@ -123,22 +134,24 @@ filesystemやnetwork mountの種類を問わない停電耐性は保証せず、
 | option | 意味と既定値 |
 |---|---|
 | `-o, --output <PATH>` | 必須のQZT出力path。 |
-| `--profile <PROFILE>` | `minimal|core|log|archive|memory`。既定`core`。 |
+| `--profile <PROFILE>` | `minimal`、`core`（既定）、`log`、`archive`。`memory` は `pack-docs` で指定。 |
 | `--chunk-size <BYTES>` | 目標chunk size。既定4 MiB。 |
 | `--max-chunk-size <BYTES>` | 最大chunk size。既定16 MiB。 |
 | `--zstd-level <LEVEL>` | zstd level。既定`0`（library default）。 |
 | `--checksum blake3` | 受理する唯一のchecksum値。 |
 | `--dict none` | 唯一のdictionary mode。CLI dictionary書込は未実装。 |
-| `--dense-line-index on\|off` | 既定off。memoryはProfiles節参照。 |
+| `--dense-line-index on\|off` | 既定off。 |
 | `-h, --help` | command help。 |
 
 `-`によるstdinはprofile `core`、Dense off、file出力必須のstreaming pathだけで
 使えます。seekでoffsetをpatchするためQZTのstdout出力はできません。このpathは
 file入力も64 KiBずつ読み、同じdirectoryの一意な一時fileからatomic renameで確定します。
 peak memoryはchunk bufferに加えて`O(chunk_count)`のchunk metadataを含み、小さいchunk
-設定ほどmetadataが増えます。それ以外は入力全体をmemoryへ読みます。
-`qzt pack --profile memory`は必要なDocument Indexを作れないため
-終了`1`になります。`pack-docs`を使ってください。
+設定ほどmetadataが増えます。その他の対応設定では入力全体をメモリへ読みます。
+`qzt pack --profile memory` は必要な Document Index を作れません。
+公開pre.8ではファイルを読み込んだ後に終了コード `1` で失敗します。
+pre.8以降の開発版では入力を読む前に終了コード `2` で拒否します。
+ファイルには `qzt pack-docs --profile memory`、標準入力には `--profile core` を使います。
 chunk設定、生成index、document metadataがdefault Readerの上限を超える場合は
 packをエラーにします。streaming Writerには空のrandom-access一時fileを渡します。
 generic APIは非空sinkを書込み前に拒否し、途中の書込み・flush失敗では部分出力が
@@ -152,8 +165,8 @@ journalctl --since today | qzt pack - -o today.qzt
 ### `qzt pack-docs <INPUT>... -o <OUTPUT> [OPTIONS]`
 
 指定順でfileを連結し、検証可能なDocument Indexを作ります。stdin非対応です。
-文書IDは`<prefix><basename>`で、重複不可です。`pack`と同じoptionに加えて
-`--doc-id-prefix <PREFIX>`があります。全入力を先に読むため、総入力sizeに比例する
+文書IDは`<prefix><basename>`で、重複不可です。`pack` のオプションに加えて
+`--profile memory` と `--doc-id-prefix <PREFIX>` が使えます。全入力を先に読むため、総入力sizeに比例する
 memoryを使います。memory profileの暗黙既定は目標256 KiB/最大2 MiBです。
 明示値が優先され、Dense自動生成は2048行以上（`on|off`で強制可能）です。
 
@@ -189,7 +202,8 @@ prefix checksumと原文全体checksumは検証しないため、証跡export前
 ### `qzt range <FILE> --bytes A:B|--lines A:B`
 
 - `--bytes A:B`は0-based半開区間`[A, B)`。
-- `--lines A:B`は1-based両端を含む区間`[A, B]`。
+- `--lines A:B` は1始まりで両端を含む区間 `[A, B]` です。pre.8以降の開発版では
+  対象チャンクをそれぞれ最大1回展開し、元の改行を保ったまま選択範囲をメモリに保持します。
 - `A <= B`、lineの`A`は1以上。選択した原文byteをstdoutへ出します。
 
 ```text
@@ -219,6 +233,33 @@ Document Index entryを一覧します。Indexなしは終了`1`。JSONは
 ### `qzt search <FILE> <QUERY> [OPTIONS]`
 
 検証済み原文UTF-8を検索します。
+
+**pre.8以降の開発版での変更**　次の検索診断とContextの照合機能は、公開済みの
+pre.8には含まれません。
+
+- 日本語や英語との混在文字列をそのまま検索する場合は、まず
+  `qzt search evidence.qzt '障害' --index ngram --ngram 2 --format json`
+  を試してください。幅はUnicodeスカラー値の個数です。各行の末尾のLFも検索できます。
+  LFの後にも文字が続く検索は未対応で、結果は0件になり、
+  `incomplete_reason="query_crosses_line_boundary"` を返します。
+  `capped=false` でも原文に存在しないとは判断できません。
+- 検索結果の `source_footer_checksum` は16進64桁です。座標とともに
+  `context --expect-footer-checksum` に渡すと、原本を照合できます。
+- token検索の対象はASCII英数字と `_`、`-` です。JSONの `token_keys` には検索に必要な
+  キーを、索引にないものも含めて小文字化・重複除去し、昇順で出します。ngramでは空配列です。
+  token検索で非ASCII文字を除外すると `ignored_non_ascii=true` になり、stderrに警告します。
+  `障害 RuntimeError` の検索で一致を確認するのは `runtimeerror` だけです。
+- `--sidecar` 使用時はQZIの方式と幅を使います。明示した `--index` や `--ngram` が矛盾する場合、
+  tokenに幅を指定した場合、構築専用の `--max-line-bytes` や `--max-build-*` を併用した場合は
+  終了コード `2` です。sidecarなしで `--ngram` を指定する場合は `--index ngram` が必要です。
+- `search --format json` が名前付きの上限超過で失敗した場合は終了コード `1`、stdoutは空です。
+  stderrには `{"error":"resource_limit_exceeded","phase":"index_build","limit":"max_build_postings","configured":8000000,"requested":8000001}`
+  のように1つのJSONを返します。処理段階は `index_build`、`query`、`posting_read`、
+  `posting_intersection` です。`requested` は超過した時点で必要な値で、完了までにさらに
+  増える場合があります。途中打ち切りの結果は引き続き `capped` で判別できます。
+  text出力と `sidecar-rebuild` のエラーにも対象のオプション名を表示します。
+- `search` と `inspect-sidecar` はQZIの原本不一致、QZI自体の異常、QZTの読み取りエラーを
+  区別します。組み合わせとQZTの検証結果を確認し、古いQZIは検証済みの原本から再構築してください。
 
 | option | 意味と既定値 |
 |---|---|
@@ -286,13 +327,20 @@ null以外なら、空/部分結果を完全な否定結果として解釈して
 
 ### `qzt context <FILE> --offset <N> --length <N> [OPTIONS]`
 
-開発版source専用です。`search --format json`の1 hitの`logical_offset`と
+`search --format json`の1 hitの`logical_offset`と
 `byte_length`をそのまま`--offset`と`--length`へ渡します。このread-only操作には
 QZTと指定座標・設定だけが必要です。
 
 ```sh
 qzt context evidence.qzt --offset 65344 --length 28 --before 2 --after 2 --format json
 ```
+
+**pre.8以降の開発版**では、検索JSONの最上位とtextのmetricsに
+`source_footer_checksum` が含まれます。同じ検索結果の座標と一緒に、この16進64桁を
+`--expect-footer-checksum <HEX>` に渡すと、抜粋を読む前に開いたQZTのFooter Payloadの
+BLAKE3チェックサムと照合します。形式不正は終了コード `2`、不一致は `1` で、どちらも
+stdoutは空です。省略時は座標と原本を照合しません。照合に成功しても原本の来歴やファイル全体、
+検索条件は検証されず、`search_query_verified` はfalseのままです。
 
 座標は0始まりbyte、範囲は半開区間です。長さは正数。引数不正・加算overflowは
 exit `2`、QZT範囲外・破損・資源不足はexit `1`。成功結果にはhitの全byteを含めます。
@@ -365,7 +413,10 @@ searchで開く際に対象containerとの対応を検証します。
 
 ### `qzt verify <FILE> [--quick|--normal|--deep] [--format text|json]`
 
-既定normal。level flagが複数なら最後が優先です。
+既定はnormalです。公開pre.8は最後に指定した検証レベルを使います。
+pre.8以降の開発版では、`--deep --quick` のように異なるレベルを併記すると
+ファイルを開く前に終了コード `2` で拒否します。同じレベルの重複指定は可能です。
+自動化ではレベルを1つ指定し、JSONの `level` も確認してください。
 
 | level | 検証内容 |
 |---|---|

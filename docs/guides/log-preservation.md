@@ -1,9 +1,9 @@
 # Preserve and selectively disclose server logs
 
 **Time:** 15 minutes  
-**Prerequisites:** the [published pre.5 CLI](../../README.md#install);
-`jq`; optional Linux/systemd and `minisign`. The
-`qzt-attestation-v1` checks below are supported by this release. See the
+**Prerequisites:** [published pre.8 CLI](../../README.md#install), Bash or Zsh,
+`jq`, and a filesystem that supports hard links. Linux/systemd and `minisign`
+are optional. For the `qzt-attestation-v1` checks below, see the
 [CLI reference](../CLI.md).
 
 This workflow creates tamper-evident technical records. It can show whether
@@ -12,44 +12,59 @@ true or provide legal advice.
 
 ## 1. Pack a text stream
 
+Work in a private directory. Each example reserves a staging directory
+with `mkdir` and publishes the file with `ln` only on success. An existing final
+name, symlink or `.partial` stops the operation. Concurrent runs cannot
+replace an already published file. Inspect any staging directory left by an
+interruption before retrying.
+
 Use this deterministic sample first:
 
 ```sh
-printf '%s\n' \
-  '2026-07-19T01:00:00Z INFO service=api request_id=req-001 status=200' \
-  '2026-07-19T01:01:00Z WARN service=api request_id=req-002 retry=1' \
-  '2026-07-19T01:02:00Z ERROR service=api request_id=req-003 incident=INC-4242 status=503' \
-  '2026-07-19T01:03:00Z INFO service=api request_id=req-004 status=200' \
-  | qzt pack - -o daily.qzt
+(
+  set -euo pipefail
+  umask 077
+  name="daily.qzt"
+  if [[ -e "$name" || -L "$name" ]]; then
+    echo "Already exists: $name" >&2
+    exit 1
+  fi
+  mkdir "$name.partial" || exit 1
+  partial="$name.partial/$name"
+  trap 'rm -f -- "$partial"; rmdir "$name.partial"' EXIT
+  printf '%s\n' \
+    '2026-07-19T01:00:00Z INFO service=api request_id=req-001 status=200' \
+    '2026-07-19T01:01:00Z WARN service=api request_id=req-002 retry=1' \
+    '2026-07-19T01:02:00Z ERROR service=api request_id=req-003 incident=INC-4242 status=503' \
+    '2026-07-19T01:03:00Z INFO service=api request_id=req-004 status=200' \
+    | qzt pack - -o "$partial" || exit 1
+  ln "$partial" .
+)
 ```
 
-The same stdin path accepts an operational stream. Choose one command for the
-host; review collection permissions and retention policy separately. Run these
-blocks in Bash or Zsh: `pipefail` plus the `.partial` rename prevents an upstream
-collector failure from publishing a valid-looking partial archive.
+Review collection permissions and retention policy before using real logs.
+With `pipefail`, a collector that fails after writing some bytes cannot
+publish a partial archive.
 
 ```sh
-# Linux
-set -euo pipefail
-umask 077
-archive="logs-$(date +%F).qzt"
-partial="${archive}.partial"
-test ! -e "$archive" && test ! -e "$partial"
-trap 'rm -f -- "$partial"' EXIT
-journalctl --since yesterday | qzt pack - -o "$partial"
-mv -- "$partial" "$archive"
-trap - EXIT
-
-# macOS
-set -euo pipefail
-umask 077
-archive="logs-$(date +%F).qzt"
-partial="${archive}.partial"
-test ! -e "$archive" && test ! -e "$partial"
-trap 'rm -f -- "$partial"' EXIT
-log show --last 1d --style ndjson | qzt pack - -o "$partial"
-mv -- "$partial" "$archive"
-trap - EXIT
+(
+  set -euo pipefail
+  umask 077
+  name="logs-$(date +%F).qzt"
+  if [[ -e "$name" || -L "$name" ]]; then
+    echo "Already exists: $name" >&2
+    exit 1
+  fi
+  mkdir "$name.partial" || exit 1
+  partial="$name.partial/$name"
+  trap 'rm -f -- "$partial"; rmdir "$name.partial"' EXIT
+  case "$(uname -s)" in
+    Linux) journalctl --since yesterday ;;
+    Darwin) log show --last 1d --style ndjson ;;
+    *) echo "Unsupported log collector" >&2; exit 1 ;;
+  esac | qzt pack - -o "$partial" || exit 1
+  ln "$partial" .
+)
 ```
 
 `pack -` requires the Core streaming profile and a file output. QZT never
@@ -59,25 +74,30 @@ stream.
 ## 2. Deep-verify and anchor a deterministic attestation
 
 ```sh
-set -euo pipefail
-umask 077
-qzt verify daily.qzt --deep --format json
-attestation=daily.attest.json
-partial="${attestation}.partial"
-test ! -e "$attestation" && test ! -e "$partial"
-trap 'rm -f -- "$partial"' EXIT
-qzt attest daily.qzt > "$partial"
-jq -e '
-  .attestation_schema == "qzt-attestation-v1" and
-  .verify.level == "deep" and
-  .verify.checked_chunks == .chunk_count and
-  .verify.compressed_checksum_chunks == .chunk_count and
-  .verify.decoded_chunks == .chunk_count and
-  .verify.decoded_bytes == .original_size and
-  .verify.original_checksum_verified == true
-' "$partial"
-mv -- "$partial" "$attestation"
-trap - EXIT
+(
+  set -euo pipefail
+  umask 077
+  name="daily.attest.json"
+  if [[ -e "$name" || -L "$name" ]]; then
+    echo "Already exists: $name" >&2
+    exit 1
+  fi
+  mkdir "$name.partial" || exit 1
+  partial="$name.partial/$name"
+  trap 'rm -f -- "$partial"; rmdir "$name.partial"' EXIT
+  qzt verify daily.qzt --deep --format json || exit 1
+  qzt attest daily.qzt > "$partial" || exit 1
+  jq -e '
+    .attestation_schema == "qzt-attestation-v1" and
+    .verify.level == "deep" and
+    .verify.checked_chunks == .chunk_count and
+    .verify.compressed_checksum_chunks == .chunk_count and
+    .verify.decoded_chunks == .chunk_count and
+    .verify.decoded_bytes == .original_size and
+    .verify.original_checksum_verified == true
+  ' "$partial" || exit 1
+  ln "$partial" .
+)
 ```
 
 The sample verification emits the following stable fields (byte counts vary
@@ -239,5 +259,5 @@ adjacent token-boundary bytes read, and complete chunks physically decompressed.
   use `umask 077` and least-privilege ACLs, and protect archives with
   storage/transport encryption appropriate to the data.
 
-The commands above target the pinned development build. See the
+For earlier CLI verification results, see the
 [tutorial validation record](tutorial-validation.md).

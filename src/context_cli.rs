@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use qzt::{DocumentEntry, QztError, QztFileReader, ReadAt};
 
-use super::{cli_json, command_failed, parse_byte_limit, write_stdout};
+use super::{CliError, CliResult, cli_json, command_failed, parse_byte_limit, write_stdout};
 
 const DEFAULT_SCAN: u64 = 256 * 1024;
 const DEFAULT_PHYSICAL: u64 = 16 * 1024 * 1024;
@@ -16,6 +16,7 @@ const DEFAULT_OUTPUT: u64 = 1024 * 1024;
 const MAX_CANDIDATES: usize = 256;
 
 struct Options {
+    expected_footer: Option<blake3::Hash>,
     offset: Option<u64>,
     length: Option<u64>,
     before: usize,
@@ -32,6 +33,7 @@ struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            expected_footer: None,
             offset: None,
             length: None,
             before: 2,
@@ -67,6 +69,14 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
             | "--max-excerpt-bytes"
             | "--max-output-bytes" => parse_byte_limit(&value),
             "--before" | "--after" | "--max-physical-decoded-chunks" => value.parse().ok(),
+            "--expect-footer-checksum" if options.expected_footer.is_none() => {
+                let Ok(hash) = blake3::Hash::from_hex(&value) else {
+                    eprintln!("qzt context: --expect-footer-checksum requires 64 hex digits");
+                    return ExitCode::from(2);
+                };
+                options.expected_footer = Some(hash);
+                continue;
+            }
             "--format" => {
                 if value == "json" || value == "text" {
                     options.json = value == "json";
@@ -117,7 +127,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
     }
     match build(&path, &options) {
         Ok(output) => write_stdout(output.as_bytes()),
-        Err(error) => command_failed("context", &error.into()),
+        Err(error) => command_failed("context", &error),
     }
 }
 
@@ -142,8 +152,18 @@ struct View<'a> {
     trailing_fragment: bool,
 }
 
-fn build(path: &str, options: &Options) -> qzt::Result<String> {
+fn build(path: &str, options: &Options) -> CliResult<String> {
     let reader = QztFileReader::open_path(path)?;
+    if let Some(expected) = options.expected_footer {
+        if expected.as_bytes() != &reader.footer_checksum()?.value {
+            return Err(CliError::SourceMismatch);
+        }
+    }
+    // Keep the same open file for the identity check and the bounded excerpt read.
+    Ok(excerpt(&reader, options)?)
+}
+
+fn excerpt(reader: &QztFileReader<impl ReadAt>, options: &Options) -> qzt::Result<String> {
     let details = reader.skeleton_details();
     let hit_start = options.offset.ok_or(QztError::ContainerCorrupt)?;
     let hit_end = hit_start
@@ -214,18 +234,17 @@ fn build(path: &str, options: &Options) -> qzt::Result<String> {
     let side_budget = (options.scan - (hit_end - hit_start)) / 2;
     let left_target = hit_start.saturating_sub(side_budget).max(scope_start);
     let right_target = hit_end.saturating_add(side_budget).min(scope_end);
-    if !fits(&reader, hit_start, hit_end, options)? {
+    if !fits(reader, hit_start, hit_end, options)? {
         return Err(QztError::ResourceLimitExceeded);
     }
-    let mut scan_start = fit_left(&reader, left_target, hit_start, hit_end, options)?;
-    let scan_end = fit_right(&reader, scan_start, hit_end, right_target, options)?;
+    let mut scan_start = fit_left(reader, left_target, hit_start, hit_end, options)?;
+    let scan_end = fit_right(reader, scan_start, hit_end, right_target, options)?;
     // A scan beginning immediately after LF is a complete line boundary.
     // Include the preceding byte in the same preflighted read when it fits;
     // otherwise the unknown leading edge remains a conservative budget stop.
     if scan_start > scope_start {
         let guard_start = scan_start - 1;
-        if scan_end - guard_start <= options.scan && fits(&reader, guard_start, scan_end, options)?
-        {
+        if scan_end - guard_start <= options.scan && fits(reader, guard_start, scan_end, options)? {
             scan_start = guard_start;
         }
     }

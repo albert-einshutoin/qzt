@@ -1,7 +1,7 @@
 # Operate search over a QZT archive
 
 **Time:** 15 minutes  
-**Prerequisites:** the [published pre.5 CLI](../../README.md#install);
+**Prerequisites:** the [published pre.8 CLI](../../README.md#install);
 `jq`. This release includes the `stop_reason`, index coverage, and
 `physical_decoded_chunks` fields below. A missing field must not be treated
 as a verified state; see the [CLI reference](../CLI.md).
@@ -84,7 +84,7 @@ then {hits, capped, stop_reason, index_complete_declared, index_coverage_verifie
   physical_decoded_bytes: .metrics.physical_decoded_bytes,
   physical_decoded_chunks: .metrics.physical_decoded_chunks,
   verified_matches: .metrics.verified_matches
-}} else error("development search fields are missing") end' bounded.json
+}} else error("search fields are missing") end' bounded.json
 ```
 
 `--max-candidates` limits candidate granules, `--max-decoded-bytes` limits
@@ -139,5 +139,4 @@ matched byte span and must not be presented as physical decode work.
 - QZT/QZI do not encrypt archive content or query artifacts. Apply redaction,
   access control, and storage/transport encryption for sensitive data.
 
-The commands above are checked against the pinned development build. See the
-[tutorial validation record](tutorial-validation.md).
+See the [tutorial validation record](tutorial-validation.md) for earlier CLI versions and results.

@@ -92,11 +92,16 @@ stdout is the deliberate `verify --format json` exception described above.
 ### File output safety
 
 `pack`, `pack-docs`, `export`, `doc`, and `sidecar-rebuild` reject an output that
-is the same file as any input, before writing. The check follows input links and
-compares filesystem identity (device/inode on Unix; volume/file ID on Windows),
+is the same file as any named input, before writing. The check follows input
+links and compares filesystem identity (device/inode on Unix, volume/file ID on Windows),
 so relative and absolute names, hard links, and case aliases on a
 case-insensitive filesystem are covered. An output path that is a symlink,
 including a dangling symlink, is rejected even when it points elsewhere.
+
+**Published pre.8 can overwrite a redirected input file.** When running
+`qzt pack - -o archive.qzt < input.log`, always choose a separate output.
+The development version also checks regular files redirected directly to
+stdin, including hard links. Neither version can identify a file behind a pipe.
 
 These commands create a new temporary file in the output directory, preserve
 an existing output file's mode and access ACL, complete writing and validation,
@@ -137,6 +142,12 @@ accepted by stdout cannot be rolled back on later failure.
 `--version`, as well as the `version` command, print `qzt <version>` and exit
 `0`.
 
+For command help, use `qzt help <COMMAND>` or `qzt <COMMAND> --help`.
+The published pre.8 CLI treats `--help` and `-h` anywhere in a command as
+a help request. In development builds after pre.8 only the first argument
+after the command requests help. For example, `qzt search data.qzt --help`
+searches for the token and `qzt doc bundle.qzt -h` reads document `-h`.
+
 ### `qzt pack <INPUT|-> -o <OUTPUT> [OPTIONS]`
 
 Pack one UTF-8 byte stream. Options may appear before or after `INPUT`.
@@ -144,13 +155,13 @@ Pack one UTF-8 byte stream. Options may appear before or after `INPUT`.
 | Option | Meaning and default |
 |---|---|
 | `-o, --output <PATH>` | Required QZT output path. |
-| `--profile <PROFILE>` | `minimal`, `core`, `log`, `archive`, or `memory`; default `core`. |
+| `--profile <PROFILE>` | `minimal`, `core` (default), `log`, or `archive`. Use `pack-docs` for `memory`. |
 | `--chunk-size <BYTES>` | Target chunk size; default 4 MiB. |
 | `--max-chunk-size <BYTES>` | Hard chunk size; default 16 MiB. |
 | `--zstd-level <LEVEL>` | zstd level; default `0` (library default). |
 | `--checksum blake3` | Only accepted checksum value. |
 | `--dict none` | Only accepted dictionary mode; CLI dictionary writing is not implemented. |
-| `--dense-line-index on\|off` | Default off, except memory-profile behavior described under Profiles. |
+| `--dense-line-index on\|off` | Default off. |
 | `-h, --help` | Command help. |
 
 `-` reads stdin only on the streaming path: profile `core`, Dense Line Index
@@ -159,8 +170,11 @@ writer patches offsets by seeking. File input on this path is also streamed in
 64 KiB reads and committed through a unique same-directory temporary file with
 an atomic rename. Peak memory includes the chunk buffer plus `O(chunk_count)`
 chunk metadata; very small configured chunks increase that metadata. Other
-profile/Dense combinations read the complete input into memory. `qzt pack --profile memory`
-cannot create the required Document Index and exits `1`; use `pack-docs`.
+supported profile/Dense combinations read the complete input into memory.
+`qzt pack --profile memory` cannot create the required Document Index. For file
+input, published pre.8 exits `1` after reading the file. Development builds
+after pre.8 reject that option with exit `2` before reading any input.
+Use `qzt pack-docs --profile memory` for files. For stdin, use `--profile core`.
 Pack rejects chunk settings, generated indexes, or document metadata that
 exceed default Reader limits. The streaming writer receives an empty
 random-access temporary file; its generic API rejects nonempty sinks before
@@ -179,7 +193,8 @@ Concatenate files in argument order and create a verified Document Index.
 stdin is not supported. Document IDs are `<prefix><basename>` and must be
 unique.
 
-Options are the same as `pack`, plus `--doc-id-prefix <PREFIX>`. This command
+In addition to the `pack` options, `pack-docs` supports `--profile memory`
+and `--doc-id-prefix <PREFIX>`. This command
 loads all inputs before packing and uses memory proportional to total input.
 For profile `memory`, implicit chunk defaults are 256 KiB target and 2 MiB
 maximum; explicit sizes win. Automatic Dense Line Index generation begins at
@@ -218,7 +233,9 @@ whole-container prefix checksum or aggregate original checksum; run
 ### `qzt range <FILE> --bytes A:B|--lines A:B`
 
 - `--bytes A:B` is the zero-based half-open interval `[A, B)`.
-- `--lines A:B` is a one-based inclusive interval `[A, B]`.
+- `--lines A:B` is a one-based inclusive interval `[A, B]`. Development builds
+  after pre.8 decode each overlapping chunk at most once and buffer the
+  selected bytes, preserving original line endings.
 - `A <= B`; line `A` must be at least 1. Selected original bytes go to stdout.
 
 Executed examples:
@@ -252,6 +269,38 @@ reserved for diagnosis. Bytes go to stdout unless `-o` is supplied.
 ### `qzt search <FILE> <QUERY> [OPTIONS]`
 
 Search verified original UTF-8 bytes.
+
+**Development changes after pre.8** apply to the following search diagnostics
+and the optional context check. Published pre.8 lacks these safeguards.
+
+- For literal Japanese or mixed-language text, use an n-gram index, for example
+  `qzt search evidence.qzt '障害' --index ngram --ngram 2 --format json`.
+  The width counts Unicode scalars. N-grams include the final LF of each line.
+  An LF followed by more query text returns no hits with
+  `incomplete_reason="query_crosses_line_boundary"`. This is an unsupported
+  query, even when `capped` is false.
+- Report field `source_footer_checksum` contains the 64 hexadecimal digits
+  to pass to `context --expect-footer-checksum` with this report's coordinates.
+- Token search matches ASCII letters, digits, underscores and hyphens.
+  JSON adds `token_keys`, the sorted, deduplicated, ASCII-lowercased keys
+  required by the query, including missing keys. For n-grams this array is
+  empty. Token queries with non-ASCII input set `ignored_non_ascii=true`
+  and warn on stderr. For example, `障害 RuntimeError` requires only
+  `runtimeerror`. A hit does not confirm the discarded text.
+- With `--sidecar`, the QZI selects the index and width. Explicit `--index`
+  and `--ngram` must agree with it. Token indexes have no n-gram width.
+  Conflicts and build-only flags (`--max-line-bytes` and `--max-build-*`)
+  exit `2`. Without a sidecar, `--ngram` requires `--index ngram`.
+- For a named hard limit, `search --format json` exits `1` with empty stdout
+  and one JSON object on stderr, for example
+  `{"error":"resource_limit_exceeded","phase":"index_build","limit":"max_build_postings","configured":8000000,"requested":8000001}`.
+  The phases are `index_build`, `query`, `posting_read` and `posting_intersection`.
+  `requested` is the amount at the failed check. It may be less than the total
+  needed to finish. Runtime caps still return a report. Text errors identify
+  the flag, including on `sidecar-rebuild`.
+- `search` and `inspect-sidecar` distinguish a source mismatch from invalid
+  QZI data and QZT read errors. Check that the inputs belong together, verify
+  the QZT independently, and rebuild a stale QZI from the verified source.
 
 | Option | Meaning and default |
 |---|---|
@@ -322,13 +371,22 @@ absence. A result cap may stop at the limit without proving more hits exist.
 
 ### `qzt context <FILE> --offset <N> --length <N> [OPTIONS]`
 
-Development source only. Feed one `search --format json` hit's
+Feed one `search --format json` hit's
 `logical_offset` and `byte_length` directly to `--offset` and `--length`.
 This read-only step needs only the QZT and requested coordinates/settings:
 
 ```sh
 qzt context evidence.qzt --offset 65344 --length 28 --before 2 --after 2 --format json
 ```
+
+**Development versions after pre.8** include `source_footer_checksum` in
+search JSON at the top level and in text metrics. Pass its 64 hex digits
+as `--expect-footer-checksum <HEX>` along with the coordinates from the same
+report. The CLI compares the opened QZT's BLAKE3 Footer Payload checksum
+before reading the excerpt. Invalid input exits `2`, a mismatch exits `1`,
+and both leave stdout empty. Omitting this option leaves the coordinates
+unbound. This check does not authenticate the source, verify the whole file
+or re-run the search. `search_query_verified` remains false.
 
 Coordinates are zero-based bytes and spans are half-open. Length must be
 positive. Bad arguments and arithmetic overflow exit `2`; an out-of-container
@@ -419,7 +477,10 @@ sidecar belongs to the selected container when it opens it.
 
 ### `qzt verify <FILE> [--quick|--normal|--deep] [--format text|json]`
 
-Default level is normal. If more than one level flag appears, the last wins.
+The default level is normal. On published pre.8 the last level flag wins.
+Development builds after pre.8 reject conflicting levels (e.g. `--deep --quick`)
+with exit `2` before opening the file. Repeating the same level is allowed.
+For automation, request one level and check the JSON `level` field.
 
 | Level | Work |
 |---|---|

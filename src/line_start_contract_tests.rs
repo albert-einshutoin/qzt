@@ -8,7 +8,7 @@
 
 use std::io::Cursor;
 
-use super::{read_line_from_entries, verify_deep_entries};
+use super::{read_lines_from_entries, verify_deep_entries};
 use crate::chunk_table::{ChunkEntry, STARTS_WITH_LINE_CONTINUATION};
 use crate::chunker::ChunkerOptions;
 use crate::dense_line_index::{DenseLineIndex, line_start_offsets};
@@ -238,13 +238,13 @@ fn reader_lines_and_deep_verify_follow_the_stream_contract() {
             let label = format!("{} (dense: {dense})", case.name);
             for (index, line) in case.lines.iter().enumerate() {
                 assert_eq!(
-                    read_line_from_entries(&details, index as u64, decoder(case)).as_deref(),
+                    read_lines_from_entries(&details, index as u64, index as u64, decoder(case)).as_deref(),
                     Ok(*line),
                     "{label}: line {index}"
                 );
             }
             assert_eq!(
-                read_line_from_entries(&details, case.lines.len() as u64, decoder(case)),
+                read_lines_from_entries(&details, case.lines.len() as u64, case.lines.len() as u64, decoder(case)),
                 Err(QztError::LineOutOfRange),
                 "{label}"
             );

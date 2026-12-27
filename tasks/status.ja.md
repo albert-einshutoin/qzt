@@ -2,9 +2,15 @@
 
 [English](status.md)
 
-確認日: 2026-09-26。基準main: `4d9ceed420918faed3871fa47b86511dee9afff5`。
+2026-09-26の記録の基準はmain `4d9ceed420918faed3871fa47b86511dee9afff5`。
 
 ## 現在の判断先
+
+2026-12-27時点の公開CLIは [v0.1.0-pre.8](../docs/releases/v0.1.0-pre.8-published.md) です。
+[導入手順](../README.ja.md#install--インストール) と [CLIリファレンス](../docs/CLI.ja.md)
+を参照してください。その後の `main` の変更を使うには開発版のビルドが必要です。
+[PR #286](https://github.com/albert-einshutoin/qzt/pull/286) と
+[Issue #27](https://github.com/albert-einshutoin/qzt/issues/27) は終了しています。
 
 現在の優先度、Issue間の担当境界、保留判断は[ロードマップ #31](https://github.com/albert-einshutoin/qzt/issues/31)が正本です。各子IssueとPRに受入条件と完了証拠を置き、このページは進捗の短い入口とします。開発コマンドは[AGENTS.md](../AGENTS.md)と[CONTRIBUTING.ja.md](../CONTRIBUTING.ja.md)、公開準備は[release checklist](../docs/RELEASE.ja.md)を参照してください。
 
@@ -60,17 +66,17 @@ Validation (cross-cutting):
 
 当時の依存順は、完了済みPhaseの計画履歴であり、現在の作業キューではありません。Engine: 14 -> 15 -> 16/17 -> 18 -> 19。Consumer: 14 -> 20 -> 21 -> 22。Validation: 15 -> 23a、21 -> 23b。詳細は[Phase資料](README.ja.md)、受入閾値は[validation corpus](../docs/QZT_v0.1_Validation_Corpus.ja.md)を参照してください。
 
-## 現在地
+## 2026-09-26時点の記録
 
 Phase 0–23は当時の実装スコープに対して完了しています。[価値ロードマップ #47](https://github.com/albert-einshutoin/qzt/issues/47)と子Issue #33–#46もclose済みです。[#31](https://github.com/albert-einshutoin/qzt/issues/31)のpreview hardening対象10件は、それぞれのIssue・PRに実装と検証の証拠があります。Phase完了だけでproduction-readyや新しい公開版とは判断しません。
 
 [FFI監査 #307](https://github.com/albert-einshutoin/qzt/issues/307)は完了しました。製品コード修正3件、監査済みの局所Semgrep例外10件、既知の未解決検出0件です。main `4d9ceed420918faed3871fa47b86511dee9afff5`の[security CI](https://github.com/albert-einshutoin/qzt/actions/runs/36177692759)と[通常CI](https://github.com/albert-einshutoin/qzt/actions/runs/36177692136)は成功しました。これは対象SHAのscan・監査の証拠であり、`unsafe`全廃や脆弱性ゼロを意味しません。他のfuzz、OS別テスト、CIの証拠は各Issue記録のcommit・環境に紐付き、今回の基準mainで全項目を再実行したとは扱いません。
 
-公開済みGitHub Releaseは[v0.1.0-pre.2](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.2)です。その後のmain修正は配布済みbinaryには含まれません。Coreは**release candidate**、QZI検索と製品全体は**technical preview**で、production-readyではありません。[#295のCLI費用レポート](../docs/benchmarks/2026-09-cli-cost.md)はmacOS/Apple M4 1台の合成corpusに対する計測で、公開pre.2 binaryの性能や本番SLAではありません。
+当時の公開済みGitHub Releaseは[v0.1.0-pre.2](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.2)です。その後のmain修正は配布済みbinaryには含まれません。Coreは**release candidate**、QZI検索と製品全体は**technical preview**で、production-readyではありません。[#295のCLI費用レポート](../docs/benchmarks/2026-09-cli-cost.md)はmacOS/Apple M4 1台の合成corpusに対する計測で、公開pre.2 binaryの性能や本番SLAではありません。
 
 P2保守Issue 10件は[#31](https://github.com/albert-einshutoin/qzt/issues/31)で保留中であり、次回previewの必須ゲートには含めません。[PR #286](https://github.com/albert-einshutoin/qzt/pull/286)はopenで採否を別途判断します。[#27](https://github.com/albert-einshutoin/qzt/issues/27)は別途profileと採否判断が必要です。この文書同期は[#309](https://github.com/albert-einshutoin/qzt/issues/309)で追跡します。
 
-## 次の判断
+## 当時の判断候補（2026-09-26）
 
 この同期後の作業は#31で明示的に選びます。候補はPR #286の扱い、#27のprofileと採否、将来のpreview公開準備です。自動的には着手しません。受入証拠は子Issue、検索の契約は[CLIリファレンス](../docs/CLI.ja.md)と[検索運用](../docs/guides/search-operations.ja.md)、Writer契約は[#293](https://github.com/albert-einshutoin/qzt/issues/293)、ファイル出力は[#290](https://github.com/albert-einshutoin/qzt/issues/290)と[FFI監査](../docs/security/ffi-output-audit.md)、公開条件は[release checklist](../docs/RELEASE.ja.md)を参照してください。[Post-Phase23計画](PostPhase23.ja.md)は2026年6月の提案履歴で、現在の着手順やrelease gateではありません。
 

@@ -13,14 +13,14 @@ from pathlib import Path
 
 CAP = 2 * 1024 * 1024
 REPORT_FIELDS = {"schema", "container_id", "manifest_sha256", "questions_sha256", "deep_verify_note", "deep_verify", "verified_documents", "questions"}
-SEARCH_FIELDS = {"hits", "metrics", "capped", "stop_reason", "index_complete_declared", "index_coverage_verified", "incomplete_reason"}
+SEARCH_FIELDS = {"token_keys", "ignored_non_ascii", "source_footer_checksum", "hits", "metrics", "capped", "stop_reason", "index_complete_declared", "index_coverage_verified", "incomplete_reason"}
 SEARCH_METRIC_FIELDS = {"query", "index_kind", "posting_granularity", "index_size_bytes", "source_size_bytes", "index_size_ratio", "term_lookups", "posting_bytes_read", "candidate_granules", "candidate_chunks", "decoded_bytes", "physical_decoded_bytes", "physical_decoded_chunks", "verified_matches", "query_time_ms"}
 SEARCH_HIT_FIELDS = {"logical_offset", "byte_length", "chunk_start", "chunk_end", "source"}
 VERIFY_FIELDS = {"ok", "level", "checked_chunks", "compressed_checksum_chunks", "decoded_chunks", "decoded_bytes", "original_checksum_verified", "container_checksum_status", "dense_line_index_status", "document_index_status"}
 INFO_FIELDS = {"format", "profile", "original_size", "compressed_size", "chunk_count", "line_count", "newline_mode", "zstd_level", "target_chunk_size", "max_chunk_size", "original_checksum", "dense_line_index", "document_index", "document_count", "container_id"}
 SIDECAR_FIELDS = {"index_type", "ngram_n", "complete", "high_df_per_million", "source_size_bytes", "index_size_bytes", "granule_count", "term_count", "postings_size_bytes"}
 KNOWN_CAP_REASONS = {"max_candidate_granules", "max_decoded_bytes", "max_physical_decoded_bytes", "max_physical_decoded_chunks", "max_search_results"}
-KNOWN_INCOMPLETE_REASONS = {"query_shorter_than_ngram_n", "query_has_no_indexable_tokens", "missing_required_key_in_incomplete_index"}
+KNOWN_INCOMPLETE_REASONS = {"query_shorter_than_ngram_n", "query_crosses_line_boundary", "query_has_no_indexable_tokens", "missing_required_key_in_incomplete_index"}
 
 
 def sha(data):
@@ -137,6 +137,9 @@ def validate_manifest(value, qbytes, binary, helper):
 
 def search_status(value, query):
     exact(value, SEARCH_FIELDS, "search schema")
+    require(value["token_keys"] == [] and value["ignored_non_ascii"] is False, "n-gram diagnostics")
+    checksum = value["source_footer_checksum"]
+    require(isinstance(checksum, str) and re.fullmatch(r"[0-9a-f]{64}", checksum), "source footer checksum")
     require(isinstance(value["hits"], list) and type(value["capped"]) is bool and type(value["index_complete_declared"]) is bool and value["index_coverage_verified"] is False, "search types")
     metrics = value["metrics"]
     exact(metrics, SEARCH_METRIC_FIELDS, "search metrics schema")
@@ -206,7 +209,7 @@ def validate_context(context, doc, start, end, data):
 
 def validate_report(report, manifest, manifest_sha256, questions):
     exact(report, REPORT_FIELDS, "report schema")
-    require(report["schema"] == "qzt-public-history-report-v4" and report["container_id"] == manifest["container_id"] and report["manifest_sha256"] == manifest_sha256, "report binding")
+    require(report["schema"] == "qzt-public-history-report-v5" and report["container_id"] == manifest["container_id"] and report["manifest_sha256"] == manifest_sha256, "report binding")
     require(report["questions_sha256"] == sha(questions), "report questions binding")
     require(report["deep_verify_note"] == "deep verify and index construction read the whole container; only hit documents are restored afterwards", "deep verify disclosure")
     validate_deep_verify(report["deep_verify"])
@@ -228,6 +231,7 @@ def validate_report(report, manifest, manifest_sha256, questions):
         require(len(data) == verified["byte_length"] and sha(data) == verified["sha256"], "verified document bytes")
         verified_documents[verified["doc_id"]] = data
     referenced_documents = set()
+    source_footer = None
     for expected, entry in zip(expected_questions, report["questions"]):
         exact(entry, ["id", "question", "queries", "searches", "hits", "candidate_status"], "report question fields")
         require(entry["id"] == expected["id"] and entry["id"] not in result and entry["question"] == expected["question"] and entry["queries"] == expected["queries"], "report question binding")
@@ -238,6 +242,10 @@ def validate_report(report, manifest, manifest_sha256, questions):
             exact(item, ["query", "classification", "reason", "raw_metadata"], "report search fields")
             require(item["query"] == query and isinstance(item["raw_metadata"], dict), "report search query")
             status = search_status(item["raw_metadata"], query)
+            checksum = item["raw_metadata"]["source_footer_checksum"]
+            if source_footer is None:
+                source_footer = checksum
+            require(checksum == source_footer, "mixed search sources")
             classification = "partial_unknown" if status else "complete"
             reason = status["reason"] if status else None
             require(item["classification"] == classification and item["reason"] == reason, "report search classification")
@@ -299,7 +307,7 @@ def main():
             runner.call("sidecar-rebuild", "evidence.qzt", "--index", "ngram", "--ngram", 3, "-o", "evidence.qzi")
         inspected = runner.json("inspect-sidecar", "evidence.qzt", "--sidecar", "evidence.qzi", "--format", "json")
         validate_sidecar(inspected, sum(doc["byte_length"] for doc in docs.values()))
-        report = {"schema": "qzt-public-history-report-v4", "container_id": info["container_id"], "manifest_sha256": args.manifest_sha256, "questions_sha256": sha(questions), "deep_verify_note": "deep verify and index construction read the whole container; only hit documents are restored afterwards", "deep_verify": verified, "verified_documents": [], "questions": []}
+        report = {"schema": "qzt-public-history-report-v5", "container_id": info["container_id"], "manifest_sha256": args.manifest_sha256, "questions_sha256": sha(questions), "deep_verify_note": "deep verify and index construction read the whole container; only hit documents are restored afterwards", "deep_verify": verified, "verified_documents": [], "questions": []}
         cached = {}
         for question in json.loads(questions)["questions"]:
             entry = {"id": question["id"], "question": question["question"], "queries": question["queries"], "searches": [], "hits": []}
@@ -310,7 +318,8 @@ def main():
                 entry["searches"].append({"query": query, "classification": "partial_unknown" if partial else "complete", "reason": None if not partial else partial["reason"], "raw_metadata": result})
                 for hit in result["hits"]:
                     start, end = hit["logical_offset"], hit["logical_offset"] + hit["byte_length"]
-                    context = runner.json("context", "evidence.qzt", "--offset", start, "--length", hit["byte_length"], "--before", 12, "--after", 12, "--format", "json")
+                    context = runner.json("context", "evidence.qzt", "--expect-footer-checksum",
+                                          result["source_footer_checksum"], "--offset", start, "--length", hit["byte_length"], "--before", 12, "--after", 12, "--format", "json")
                     require(context.get("mapping_status") == "unique" and isinstance(context.get("document"), dict), "context did not resolve one document")
                     doc = docs.get(context["document"].get("id"))
                     require(doc is not None, "context document absent from manifest")

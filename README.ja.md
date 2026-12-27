@@ -186,10 +186,10 @@ QZI（`.qzi`）はCore container formatの一部ではなく、派生・再構�
 QZT v0.1 は、仕様カバレッジと正しさを重視した参照実装です。
 production use の前に残っている既知の制限は以下です。
 
-- **Index 構築メモリは語彙量に比例する**: `qzt search --sidecar` を含むすべての
-  CLI コマンドが bounded-memory な `QztFileReader` 上で動作し、sidecar 検索は
-  query された term の posting list と候補 granule レコードだけを fetch します
-  （42 MB / 40 万行コーパスで rare query の最大 RSS は 518 MB → 9.8 MB）。
+- **必要なメモリはコマンドごとに異なります。** 既定の `pack` は入力を順に読み、
+  チャンクのメタデータを保持します。`pack-docs` は全入力を、`range` は要求した範囲を
+  メモリに保持します。`search --sidecar` は必要な posting list と候補だけを取得しますが、
+  QZI を開く際に各セクションのチェックサムを検査し、辞書を読み込みます。
   一方、index の構築（`qzt sidecar-rebuild`、または `--sidecar` なしの
   `qzt search`）は posting map 全体をメモリに保持する（おおよそ sidecar サイズの
   展開分）ため、sidecar の構築はコーパスに見合ったマシンで行ってください。
@@ -340,11 +340,11 @@ qzt export output.qzt -o restored.txt
 qzt range output.qzt --bytes 0:1024
 qzt range output.qzt --lines 1:10
 qzt line output.qzt 1
-qzt docs output.qzt
-qzt docs output.qzt --format json
-qzt doc output.qzt report-2026-06
-qzt doc output.qzt report-2026-06 -o out.txt
-qzt doc output.qzt report-2026-06 --no-verify
+qzt docs bundle.qzt
+qzt docs bundle.qzt --format json
+qzt doc bundle.qzt report.txt
+qzt doc bundle.qzt report.txt -o out.txt
+qzt doc bundle.qzt report.txt --no-verify
 qzt verify output.qzt --deep
 qzt sidecar-rebuild output.qzt -o output.qzt.qzi
 qzt search output.qzt "error" --sidecar output.qzt.qzi
@@ -457,9 +457,10 @@ searchを使ってください。
 
 ### memory profile には Document Index が必要
 
-`memory` profile は pack 時に Document Index が必須です。`qzt pack`では
-`qzt pack --profile memory`がexit code **1**で失敗し、
-`WriterBuilder`を案内します。ファイル入力には`qzt pack-docs --profile memory`、
+`memory` には Document Index が必要です。公開pre.8で `qzt pack --profile memory` に
+ファイルを渡すと、入力を読み込んだ後に終了コード **1** で失敗します。
+pre.8以降の開発版では入力を読む前に終了コード **2** で拒否します。
+ファイル入力には `qzt pack-docs --profile memory`、
 Rustからは`WriterBuilder::new().profile("memory").document_index(index)`を使います。
 Document Indexが不要なら`core`など別のprofileを選んでください。
 
