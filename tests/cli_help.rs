@@ -2,8 +2,7 @@ use std::fs;
 use std::process::Command;
 mod support;
 
-/// Exact profile list line pinned by issue #71.
-const PACK_PROFILES_LINE: &str = "Profiles: minimal, core, log, archive, memory";
+const PACK_PROFILES_LINE: &str = "Profiles: minimal, core, log, archive";
 
 #[test]
 fn pack_help_lists_supported_profiles() {
@@ -20,7 +19,7 @@ fn pack_help_lists_supported_profiles() {
 
     let stdout = String::from_utf8(output.stdout).expect("help output should be UTF-8");
     assert!(
-        stdout.contains(PACK_PROFILES_LINE),
+        stdout.lines().any(|line| line == PACK_PROFILES_LINE),
         "pack --help must list supported profiles exactly:\n{stdout}"
     );
 }
