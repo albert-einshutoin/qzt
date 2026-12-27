@@ -8,7 +8,20 @@ shift
 case "$action" in
   build)
     mkdir -p "$(dirname "$manifest")"
+    windows=false
+    for arg in "$@"; do
+      if [[ "$arg" == --target=x86_64-pc-windows-msvc ]]; then
+        windows=true
+      fi
+    done
+    if "$windows" && [[ "${RUSTFLAGS:-}" != -Clink-arg=/Brepro || -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then
+      echo "expected deterministic MSVC linker flags" >&2
+      exit 1
+    fi
     dist build "$@" > "$manifest"
+    if "$windows"; then
+      python scripts/windows_dist.py "$manifest"
+    fi
     ;;
   print-local)
     test "$#" -eq 0

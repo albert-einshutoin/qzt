@@ -29,14 +29,4 @@
       - name: Install digest-pinned dist (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $archive = "cargo-dist-x86_64-pc-windows-msvc.zip"
-          $expected = "a14e17557b269b101405e0cc6b647581d56313c954a51c7fddd423bba21e17b2"
-          $url = "https://github.com/axodotdev/cargo-dist/releases/download/v0.31.0/$archive"
-          $path = Join-Path $env:RUNNER_TEMP $archive
-          Invoke-WebRequest -Uri $url -OutFile $path
-          $actual = (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "cargo-dist SHA-256 checksum mismatch" }
-          $destination = Join-Path $env:RUNNER_TEMP "cargo-dist"
-          Expand-Archive -Path $path -DestinationPath $destination
-          Copy-Item (Join-Path $destination "dist.exe") (Join-Path $env:USERPROFILE ".cargo\bin\dist.exe") -Force
+        run: ./scripts/install-cargo-dist-windows.ps1
