@@ -22,7 +22,9 @@ translations where available.
 
 ## Release and validation evidence
 
-- Current [v0.1.0-pre.5 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.5), [published-asset verification](https://github.com/albert-einshutoin/qzt/issues/323), and [durable raw evidence](releases/v0.1.0-pre.5-publication-evidence.json)
+- Current [v0.1.0-pre.8 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8) and [published-asset verification on four native targets](releases/v0.1.0-pre.8-published.md)
+- Historical [pre.6 external validation procedure](guides/external-validation.md) (pinned to pre.6)
+- Historical [v0.1.0-pre.5 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.5), [published-asset verification](https://github.com/albert-einshutoin/qzt/issues/323), and [durable raw evidence](releases/v0.1.0-pre.5-publication-evidence.json)
 - Published [v0.1.0-pre.3 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.3) and [published-asset verification](https://github.com/albert-einshutoin/qzt/issues/313)
 - Pre.2 to pre.3 migration: [English](releases/v0.1.0-pre.3-migration.md) / [日本語](releases/v0.1.0-pre.3-migration.ja.md)
 - Preserved unpublished pre.3 candidate evidence: [notes](releases/v0.1.0-pre.3-candidate.md) / [日本語](releases/v0.1.0-pre.3-candidate.ja.md)

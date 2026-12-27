@@ -1,7 +1,7 @@
 # QZT archiveの検索を運用する
 
 **所要時間:** 15 minutes（約15分）  
-**前提:** [公開済みpre.5 CLI](../../README.ja.md)、`jq`。
+**前提:** [公開済みpre.8 CLI](../../README.ja.md#install--インストール)、`jq`。
 この公開版には以下の`stop_reason`、index coverage、
 `physical_decoded_chunks` fieldがあります。欠けたfieldを検証済みと
 解釈しないでください。[CLIリファレンス](../CLI.ja.md)も参照してください。
@@ -78,7 +78,7 @@ then {hits, capped, stop_reason, index_complete_declared, index_coverage_verifie
   physical_decoded_bytes: .metrics.physical_decoded_bytes,
   physical_decoded_chunks: .metrics.physical_decoded_chunks,
   verified_matches: .metrics.verified_matches
-}} else error("development search fields are missing") end' bounded.json
+}} else error("search fields are missing") end' bounded.json
 ```
 
 `--max-candidates`はcandidate granule、`--max-decoded-bytes`は検証するlogical candidate
@@ -121,5 +121,4 @@ hitの`byte_length`はmatch spanであり、物理decode量ではありません
 - QZT/QZIはarchiveやquery artifactを暗号化しません。sensitive dataにはredaction、access control、
   storage/transport encryptionを適用します。
 
-全コマンドは上記の開発版buildで確認しています。
-[tutorial validation record](tutorial-validation.md)を参照してください。
+過去の検証条件と結果は [検証記録](tutorial-validation.md) を参照してください。

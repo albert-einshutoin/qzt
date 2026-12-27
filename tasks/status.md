@@ -1,10 +1,16 @@
 # QZT Task Status
 
-Checked: 2026-09-26 against main `4d9ceed420918faed3871fa47b86511dee9afff5`.
+Historical baseline recorded on 2026-09-26 at main `4d9ceed420918faed3871fa47b86511dee9afff5`.
 
 [日本語](status.ja.md)
 
 ## Where to Find Current Decisions
+
+As of 2026-12-27, the published CLI is [v0.1.0-pre.8](../docs/releases/v0.1.0-pre.8-published.md).
+Use the [installation guide](../README.md#install) and [CLI reference](../docs/CLI.md)
+for that binary. Later changes on `main` require a development build.
+[PR #286](https://github.com/albert-einshutoin/qzt/pull/286) and
+[issue #27](https://github.com/albert-einshutoin/qzt/issues/27) are closed.
 
 The current priority, issue boundaries, and deferrals are in [roadmap #31](https://github.com/albert-einshutoin/qzt/issues/31). Each child issue and PR owns its acceptance evidence. This page is a short progress snapshot; [AGENTS.md](../AGENTS.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) define development commands, while the [release checklist](../docs/RELEASE.md) governs publication preparation.
 
@@ -58,17 +64,17 @@ Validation (cross-cutting):
 
 The dependency order below describes how these completed phases were planned; it is not the current work queue. Engine: 14 -> 15 -> 16/17 -> 18 -> 19. Consumer: 14 -> 20 -> 21 -> 22. Validation: 15 -> 23a, then 21 -> 23b. The historical detail and acceptance thresholds remain in [the Phase plan](README.md) and [the validation corpus](../docs/QZT_v0.1_Validation_Corpus.md).
 
-## Current Snapshot
+## Snapshot on 2026-09-26
 
 Phase 0–23 are complete for their original implementation scope. [Value roadmap #47](https://github.com/albert-einshutoin/qzt/issues/47) and all child issues #33–#46 are closed. All ten preview-hardening issues listed in [#31](https://github.com/albert-einshutoin/qzt/issues/31) have implementation and verification evidence on their issues and PRs. Phase completion alone does not establish production readiness or a new release.
 
 The [#307 FFI audit](https://github.com/albert-einshutoin/qzt/issues/307) is complete: three product-code corrections, ten reviewed local Semgrep exceptions, and zero unresolved *known* findings. [Security CI](https://github.com/albert-einshutoin/qzt/actions/runs/36177692759) passed on main `4d9ceed420918faed3871fa47b86511dee9afff5`; this is evidence for that scan and audit, not the removal of all `unsafe` or a claim of zero vulnerabilities. The corresponding [main CI](https://github.com/albert-einshutoin/qzt/actions/runs/36177692136) also passed. Other issue-specific fuzz, OS, and CI results remain tied to the commits and environments recorded on those issues, rather than being reruns for this snapshot.
 
-The published GitHub Release is [v0.1.0-pre.2](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.2). Later main changes are not part of that published binary. Core is a **release candidate**; QZI search and the overall product remain a **technical preview**, not production-ready. The [#295 CLI cost report](../docs/benchmarks/2026-09-cli-cost.md) measures synthetic corpora on one macOS/Apple M4 host; it is not a measurement of the published pre.2 binary or a production SLA.
+The published GitHub Release at the time was [v0.1.0-pre.2](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.2). Later main changes are not part of that published binary. Core is a **release candidate**; QZI search and the overall product remain a **technical preview**, not production-ready. The [#295 CLI cost report](../docs/benchmarks/2026-09-cli-cost.md) measures synthetic corpora on one macOS/Apple M4 host; it is not a measurement of the published pre.2 binary or a production SLA.
 
 Ten P2 maintenance issues remain deferred under [#31](https://github.com/albert-einshutoin/qzt/issues/31), outside the next preview's required gate. [PR #286](https://github.com/albert-einshutoin/qzt/pull/286) remains open for a separate disposition; [#27](https://github.com/albert-einshutoin/qzt/issues/27) needs a separate profiling and adoption decision. This document sync is tracked in [#309](https://github.com/albert-einshutoin/qzt/issues/309).
 
-## Next Decision
+## Decision pending at the time (2026-09-26)
 
 Choose the next work explicitly in #31 after this sync: disposition of PR #286, profiling and decision for #27, or preparation for a future preview. None starts automatically. Use the child issues for acceptance evidence, [CLI contracts](../docs/CLI.md) and [search operations](../docs/guides/search-operations.md) for search behavior, [#293](https://github.com/albert-einshutoin/qzt/issues/293) for the Writer contract, [#290](https://github.com/albert-einshutoin/qzt/issues/290) and the [FFI audit](../docs/security/ffi-output-audit.md) for file output, and the [release checklist](../docs/RELEASE.md) for publication conditions. The [Post-Phase23 plan](PostPhase23.md) records the 2026-06 proposal, not today's issue order or release gate.
 
