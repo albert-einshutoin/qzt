@@ -11,9 +11,9 @@ use std::process::ExitCode;
 
 use qzt::{
     Checksum, DocumentSpan, IndexBuildLimits, NgramIndexBuildOptions, QziFileSidecar, QztError,
-    QztFileReader, QztFileWriter, RawNgramIndex, RawTokenIndex, ReadAt, SearchError,
-    SearchIndexSource, SearchOptions, SearchReport, SidecarBuildOptions, SidecarIndexKind,
-    SidecarLimits, TokenIndexBuildOptions, VerifyLevel, VerifyReport, WriterBuilder, WriterOptions,
+    QztFileReader, QztFileWriter, RawNgramIndex, RawTokenIndex, SearchError, SearchIndexSource,
+    SearchOptions, SearchReport, SidecarBuildOptions, SidecarIndexKind, SidecarLimits,
+    TokenIndexBuildOptions, VerifyLevel, VerifyReport, WriterBuilder, WriterOptions,
     build_search_sidecar_from_file_detailed,
 };
 
@@ -76,7 +76,8 @@ fn main() -> ExitCode {
     let remaining: Vec<String> = args.collect();
 
     if let Some(command) = command.as_deref() {
-        if remaining.iter().any(|arg| arg == "--help" || arg == "-h") {
+        // Later arguments can be literal query text, document IDs or option values.
+        if matches!(remaining.first().map(String::as_str), Some("--help" | "-h")) {
             return print_command_help(command);
         }
     }
@@ -221,7 +222,7 @@ fn print_command_help(command: &str) -> ExitCode {
             "Verify container integrity at the requested level.\nQuick checks structure; normal also checks compressed checksums; deep decodes\nand checks original bytes. Success does not verify QZI or search coverage.",
             "qzt verify <FILE> [--quick|--normal|--deep] [--format text|json]",
             concat!(
-                "  --quick|--normal|--deep  Verification level (default: normal)\n",
+                "  --quick|--normal|--deep  Choose one verification level (default: normal)\n",
                 "  --format text|json       Output format (default: text)"
             ),
         ),
@@ -308,13 +309,13 @@ fn print_pack_docs_help() -> ExitCode {
             "Options:\n",
             "  -o, --output <PATH>          Output .qzt path (required)\n",
             "  --doc-id-prefix <PREFIX>     Prefix each basename document id\n",
-            "  --profile <PROFILE>           Pack profile (default: core)\n",
+            "  --profile <PROFILE>           minimal, core (default), log, archive, memory\n",
             "  --chunk-size <BYTES>          Target chunk size\n",
             "  --max-chunk-size <BYTES>      Maximum chunk size\n",
             "  --zstd-level <LEVEL>          Zstd compression level\n",
             "  --checksum blake3             Checksum algorithm (only blake3 is supported)\n",
             "  --dict none                   Dictionary mode (CLI writing not implemented)\n",
-            "  --dense-line-index on|off     Dense line index (default: on for memory profile)\n",
+            "  --dense-line-index on|off     Dense line index (automatic for memory at 2048+ lines)\n",
             "  -h, --help                    Show this help\n\n",
             "Memory: this command reads all inputs before packing and uses memory proportional to their total input size.\n",
             "        With --profile memory, the default 256 KiB target / 2 MiB maximum chunks bound small reads but may reduce compression ratio;\n",
@@ -326,7 +327,7 @@ fn print_pack_docs_help() -> ExitCode {
 }
 
 /// Exact profile list line; kept in sync with `tests/cli_help.rs` (issue #71).
-const PACK_PROFILES_LINE: &str = "Profiles: minimal, core, log, archive, memory";
+const PACK_PROFILES_LINE: &str = "Profiles: minimal, core, log, archive";
 const PACK_DOCS_MEMORY_DEFAULT_TARGET_CHUNK_SIZE: usize = 256 * 1024;
 const PACK_DOCS_MEMORY_DEFAULT_MAX_CHUNK_SIZE: usize = 2 * 1024 * 1024;
 
@@ -345,7 +346,7 @@ fn print_pack_help() -> ExitCode {
             "  --zstd-level <LEVEL>         Zstd compression level\n",
             "  --checksum blake3            Checksum algorithm (only blake3 is supported)\n",
             "  --dict none                  Dictionary mode (CLI writing not implemented)\n",
-            "  --dense-line-index on|off    Dense line index (default: on for memory profile)\n",
+            "  --dense-line-index on|off    Dense line index (default: off)\n",
             "  -h, --help                   Show this help\n\n",
             "stdin:\n",
             "  Use '-' as INPUT to read from stdin:\n",
@@ -359,18 +360,12 @@ fn print_pack_help() -> ExitCode {
     write_stdout(output.as_bytes())
 }
 
-fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
-    let args: Vec<String> = args.collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return print_pack_help();
-    }
-
-    let mut args = args.into_iter();
+fn run_pack(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut input_path = None;
     let mut output_path = None;
     let mut options = WriterOptions::default();
     let mut profile = String::from("core");
-    let mut dense_line_index = None;
+    let mut dense_line_index = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-o" | "--output" => {
@@ -406,10 +401,13 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
                     eprintln!("qzt pack: missing --profile value");
                     return ExitCode::from(2);
                 };
-                if !matches!(
-                    value.as_str(),
-                    "minimal" | "core" | "log" | "archive" | "memory"
-                ) {
+                if value == "memory" {
+                    eprintln!(
+                        "qzt pack: --profile memory requires a DocumentIndex. Use pack-docs --profile memory or WriterBuilder::document_index. For stdin use --profile core."
+                    );
+                    return ExitCode::from(2);
+                }
+                if !matches!(value.as_str(), "minimal" | "core" | "log" | "archive") {
                     eprintln!("qzt pack: invalid --profile value");
                     return ExitCode::from(2);
                 }
@@ -436,7 +434,7 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
                     eprintln!("qzt pack: invalid --dense-line-index value");
                     return ExitCode::from(2);
                 }
-                dense_line_index = Some(value == "on");
+                dense_line_index = value == "on";
             }
             _ if arg.starts_with('-') && arg != "-" => {
                 eprintln!("qzt pack: unknown option '{arg}'");
@@ -465,22 +463,14 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
     }
 
     let stdin_input = input_path == "-";
-    let dense_line_index = dense_line_index.unwrap_or(profile == "memory");
 
     // stdin is only supported on the streaming path (core profile, no dense line index).
     // Silently buffering all of stdin would defeat the memory-safety promise for large logs.
-    // Profile is checked before Dense Line Index so memory's default DLI does not mask the cause.
     if stdin_input && profile != "core" {
         eprintln!(
             "qzt pack: stdin does not support --profile {profile}; use --profile core on the streaming pack path"
         );
-        if profile == "memory" {
-            eprintln!(
-                "(for memory profile, use WriterBuilder::profile(\"memory\").document_index(...) with file-backed input)"
-            );
-        } else {
-            eprintln!("(other profiles need the whole input in memory; write to a file first)");
-        }
+        eprintln!("(other profiles need the whole input in memory; write to a file first)");
         return ExitCode::from(2);
     }
     if stdin_input && dense_line_index {
@@ -533,12 +523,6 @@ fn run_pack(args: impl Iterator<Item = String>) -> ExitCode {
 
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(CliError::Qzt(QztError::MetadataInvalid)) if profile == "memory" => {
-            eprintln!(
-                "qzt pack: --profile memory requires a DocumentIndex; use WriterBuilder::profile(\"memory\").document_index(...)"
-            );
-            ExitCode::from(1)
-        }
         Err(error) => command_failed("pack", &error),
     }
 }
@@ -698,12 +682,7 @@ impl PackDocsArgs {
 }
 
 fn run_pack_docs(args: impl Iterator<Item = String>) -> ExitCode {
-    let args: Vec<String> = args.collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return print_pack_docs_help();
-    }
-
-    let args = match PackDocsArgs::parse(args.into_iter()) {
+    let args = match PackDocsArgs::parse(args) {
         Ok(args) => args,
         Err(error) => {
             eprintln!("qzt pack-docs: {error}");
@@ -1287,7 +1266,7 @@ fn run_range(mut args: impl Iterator<Item = String>) -> ExitCode {
         };
         (|| {
             let reader = QztFileReader::open_path(&path)?;
-            Ok(read_line_range_file(&reader, start, end)?)
+            Ok(reader.read_lines_raw(start - 1, end - 1)?)
         })()
     };
 
@@ -1496,13 +1475,7 @@ fn verify_level_as_str(level: VerifyLevel) -> &'static str {
     }
 }
 
-fn run_attest(args: impl Iterator<Item = String>) -> ExitCode {
-    let args: Vec<String> = args.collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return print_attest_help();
-    }
-
-    let mut args = args.into_iter();
+fn run_attest(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut path = None;
     let mut level = VerifyLevel::Deep;
     while let Some(arg) = args.next() {
@@ -1567,13 +1540,13 @@ fn run_verify(mut args: impl Iterator<Item = String>) -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let mut level = VerifyLevel::Normal;
+    let mut level = None;
     let mut format = VerifyFormat::Text;
     while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--quick" => level = VerifyLevel::Quick,
-            "--normal" => level = VerifyLevel::Normal,
-            "--deep" => level = VerifyLevel::Deep,
+        let next = match arg.as_str() {
+            "--quick" => VerifyLevel::Quick,
+            "--normal" => VerifyLevel::Normal,
+            "--deep" => VerifyLevel::Deep,
             "--format" => {
                 let Some(value) = args.next() else {
                     eprintln!("qzt verify: missing --format value");
@@ -1589,13 +1562,21 @@ fn run_verify(mut args: impl Iterator<Item = String>) -> ExitCode {
                         return ExitCode::from(2);
                     }
                 }
+                continue;
             }
             _ => {
                 eprintln!("qzt verify: unknown option '{arg}'");
                 return ExitCode::from(2);
             }
+        };
+        if level.replace(next).is_some_and(|previous| previous != next) {
+            eprintln!(
+                "qzt verify: conflicting verification levels. Choose --quick, --normal or --deep."
+            );
+            return ExitCode::from(2);
         }
     }
+    let level = level.unwrap_or(VerifyLevel::Normal);
 
     let result: CliResult<VerifyReport> = (|| {
         let reader = QztFileReader::open_path(path)?;
@@ -2443,18 +2424,6 @@ fn parse_byte_limit(value: &str) -> Option<u64> {
         return number.parse::<u64>().ok()?.checked_mul(1024 * 1024 * 1024);
     }
     value.parse().ok()
-}
-
-fn read_line_range_file<R: ReadAt>(
-    reader: &QztFileReader<R>,
-    start_one_based: u64,
-    end_one_based: u64,
-) -> qzt::Result<Vec<u8>> {
-    let mut output = Vec::new();
-    for line in start_one_based..=end_one_based {
-        output.extend_from_slice(&reader.read_line_raw(line - 1)?);
-    }
-    Ok(output)
 }
 
 fn write_stdout(bytes: &[u8]) -> ExitCode {

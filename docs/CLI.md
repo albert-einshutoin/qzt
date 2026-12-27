@@ -142,6 +142,12 @@ accepted by stdout cannot be rolled back on later failure.
 `--version`, as well as the `version` command, print `qzt <version>` and exit
 `0`.
 
+For command help, use `qzt help <COMMAND>` or `qzt <COMMAND> --help`.
+The published pre.8 CLI treats `--help` and `-h` anywhere in a command as
+a help request. In development builds after pre.8 only the first argument
+after the command requests help. For example, `qzt search data.qzt --help`
+searches for the token and `qzt doc bundle.qzt -h` reads document `-h`.
+
 ### `qzt pack <INPUT|-> -o <OUTPUT> [OPTIONS]`
 
 Pack one UTF-8 byte stream. Options may appear before or after `INPUT`.
@@ -149,13 +155,13 @@ Pack one UTF-8 byte stream. Options may appear before or after `INPUT`.
 | Option | Meaning and default |
 |---|---|
 | `-o, --output <PATH>` | Required QZT output path. |
-| `--profile <PROFILE>` | `minimal`, `core`, `log`, `archive`, or `memory`; default `core`. |
+| `--profile <PROFILE>` | `minimal`, `core` (default), `log`, or `archive`. Use `pack-docs` for `memory`. |
 | `--chunk-size <BYTES>` | Target chunk size; default 4 MiB. |
 | `--max-chunk-size <BYTES>` | Hard chunk size; default 16 MiB. |
 | `--zstd-level <LEVEL>` | zstd level; default `0` (library default). |
 | `--checksum blake3` | Only accepted checksum value. |
 | `--dict none` | Only accepted dictionary mode; CLI dictionary writing is not implemented. |
-| `--dense-line-index on\|off` | Default off, except memory-profile behavior described under Profiles. |
+| `--dense-line-index on\|off` | Default off. |
 | `-h, --help` | Command help. |
 
 `-` reads stdin only on the streaming path: profile `core`, Dense Line Index
@@ -164,8 +170,11 @@ writer patches offsets by seeking. File input on this path is also streamed in
 64 KiB reads and committed through a unique same-directory temporary file with
 an atomic rename. Peak memory includes the chunk buffer plus `O(chunk_count)`
 chunk metadata; very small configured chunks increase that metadata. Other
-profile/Dense combinations read the complete input into memory. `qzt pack --profile memory`
-cannot create the required Document Index and exits `1`; use `pack-docs`.
+supported profile/Dense combinations read the complete input into memory.
+`qzt pack --profile memory` cannot create the required Document Index. For file
+input, published pre.8 exits `1` after reading the file. Development builds
+after pre.8 reject that option with exit `2` before reading any input.
+Use `qzt pack-docs --profile memory` for files. For stdin, use `--profile core`.
 Pack rejects chunk settings, generated indexes, or document metadata that
 exceed default Reader limits. The streaming writer receives an empty
 random-access temporary file; its generic API rejects nonempty sinks before
@@ -184,7 +193,8 @@ Concatenate files in argument order and create a verified Document Index.
 stdin is not supported. Document IDs are `<prefix><basename>` and must be
 unique.
 
-Options are the same as `pack`, plus `--doc-id-prefix <PREFIX>`. This command
+In addition to the `pack` options, `pack-docs` supports `--profile memory`
+and `--doc-id-prefix <PREFIX>`. This command
 loads all inputs before packing and uses memory proportional to total input.
 For profile `memory`, implicit chunk defaults are 256 KiB target and 2 MiB
 maximum; explicit sizes win. Automatic Dense Line Index generation begins at
@@ -223,7 +233,9 @@ whole-container prefix checksum or aggregate original checksum; run
 ### `qzt range <FILE> --bytes A:B|--lines A:B`
 
 - `--bytes A:B` is the zero-based half-open interval `[A, B)`.
-- `--lines A:B` is a one-based inclusive interval `[A, B]`.
+- `--lines A:B` is a one-based inclusive interval `[A, B]`. Development builds
+  after pre.8 decode each overlapping chunk at most once and buffer the
+  selected bytes, preserving original line endings.
 - `A <= B`; line `A` must be at least 1. Selected original bytes go to stdout.
 
 Executed examples:
@@ -465,7 +477,10 @@ sidecar belongs to the selected container when it opens it.
 
 ### `qzt verify <FILE> [--quick|--normal|--deep] [--format text|json]`
 
-Default level is normal. If more than one level flag appears, the last wins.
+The default level is normal. On published pre.8 the last level flag wins.
+Development builds after pre.8 reject conflicting levels (e.g. `--deep --quick`)
+with exit `2` before opening the file. Repeating the same level is allowed.
+For automation, request one level and check the JSON `level` field.
 
 | Level | Work |
 |---|---|

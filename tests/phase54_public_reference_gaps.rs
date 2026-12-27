@@ -35,6 +35,9 @@ fn docs_index_exposes_normative_and_companion_contracts() {
         "QZT_v0.1_Core_Spec.ja.md",
         "QZI_v0.1_Sidecar_Spec.md",
         "API_STABILITY.md",
+        "Current [v0.1.0-pre.8 GitHub prerelease]",
+        "releases/v0.1.0-pre.8-published.md",
+        "guides/external-validation.md",
         "QZT_v0.1_Competitive_Benchmarks.ja.md",
         "Security_CI_Playbook.md",
     ] {

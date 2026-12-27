@@ -5,7 +5,7 @@
 存在しません。
 product sourceは `858d5eeb097ce240a211ca498d88533c71a5b3f4` です。
 [実Release検証](releases/v0.1.0-pre.8-published.md)が全4 native targetで成功しました。
-[固定version導入手順](../README.ja.md#install)を利用してください。
+[固定version導入手順](../README.ja.md#install--インストール)を利用してください。
 `v0.1`はCLI配布versionではなくcontainer形式です。
 掲載例は[例の再現方法](#例の再現方法)のfixtureを使います。
 
@@ -121,6 +121,12 @@ filesystemやnetwork mountの種類を問わない停電耐性は保証せず、
 `help`, `-h`, `--help`はtop-level helpを表示して終了`0`です。`-V`と
 `--version`、および`version` commandは`qzt <version>`を表示して終了`0`です。
 
+コマンドのヘルプは `qzt help <COMMAND>` または `qzt <COMMAND> --help` で表示します。
+公開pre.8は `--help` と `-h` を引数のどこに指定してもヘルプを表示します。
+pre.8以降の開発版では、コマンド直後に指定した場合だけヘルプを表示します。
+例えば `qzt search data.qzt --help` はそのトークンを検索し、`qzt doc bundle.qzt -h` は
+文書ID `-h` を読み出します。
+
 ### `qzt pack <INPUT|-> -o <OUTPUT> [OPTIONS]`
 
 1つのUTF-8 byte streamを固定します。optionは`INPUT`の前後どちらにも指定できます。
@@ -128,22 +134,24 @@ filesystemやnetwork mountの種類を問わない停電耐性は保証せず、
 | option | 意味と既定値 |
 |---|---|
 | `-o, --output <PATH>` | 必須のQZT出力path。 |
-| `--profile <PROFILE>` | `minimal|core|log|archive|memory`。既定`core`。 |
+| `--profile <PROFILE>` | `minimal`、`core`（既定）、`log`、`archive`。`memory` は `pack-docs` で指定。 |
 | `--chunk-size <BYTES>` | 目標chunk size。既定4 MiB。 |
 | `--max-chunk-size <BYTES>` | 最大chunk size。既定16 MiB。 |
 | `--zstd-level <LEVEL>` | zstd level。既定`0`（library default）。 |
 | `--checksum blake3` | 受理する唯一のchecksum値。 |
 | `--dict none` | 唯一のdictionary mode。CLI dictionary書込は未実装。 |
-| `--dense-line-index on\|off` | 既定off。memoryはProfiles節参照。 |
+| `--dense-line-index on\|off` | 既定off。 |
 | `-h, --help` | command help。 |
 
 `-`によるstdinはprofile `core`、Dense off、file出力必須のstreaming pathだけで
 使えます。seekでoffsetをpatchするためQZTのstdout出力はできません。このpathは
 file入力も64 KiBずつ読み、同じdirectoryの一意な一時fileからatomic renameで確定します。
 peak memoryはchunk bufferに加えて`O(chunk_count)`のchunk metadataを含み、小さいchunk
-設定ほどmetadataが増えます。それ以外は入力全体をmemoryへ読みます。
-`qzt pack --profile memory`は必要なDocument Indexを作れないため
-終了`1`になります。`pack-docs`を使ってください。
+設定ほどmetadataが増えます。その他の対応設定では入力全体をメモリへ読みます。
+`qzt pack --profile memory` は必要な Document Index を作れません。
+公開pre.8ではファイルを読み込んだ後に終了コード `1` で失敗します。
+pre.8以降の開発版では入力を読む前に終了コード `2` で拒否します。
+ファイルには `qzt pack-docs --profile memory`、標準入力には `--profile core` を使います。
 chunk設定、生成index、document metadataがdefault Readerの上限を超える場合は
 packをエラーにします。streaming Writerには空のrandom-access一時fileを渡します。
 generic APIは非空sinkを書込み前に拒否し、途中の書込み・flush失敗では部分出力が
@@ -157,8 +165,8 @@ journalctl --since today | qzt pack - -o today.qzt
 ### `qzt pack-docs <INPUT>... -o <OUTPUT> [OPTIONS]`
 
 指定順でfileを連結し、検証可能なDocument Indexを作ります。stdin非対応です。
-文書IDは`<prefix><basename>`で、重複不可です。`pack`と同じoptionに加えて
-`--doc-id-prefix <PREFIX>`があります。全入力を先に読むため、総入力sizeに比例する
+文書IDは`<prefix><basename>`で、重複不可です。`pack` のオプションに加えて
+`--profile memory` と `--doc-id-prefix <PREFIX>` が使えます。全入力を先に読むため、総入力sizeに比例する
 memoryを使います。memory profileの暗黙既定は目標256 KiB/最大2 MiBです。
 明示値が優先され、Dense自動生成は2048行以上（`on|off`で強制可能）です。
 
@@ -194,7 +202,8 @@ prefix checksumと原文全体checksumは検証しないため、証跡export前
 ### `qzt range <FILE> --bytes A:B|--lines A:B`
 
 - `--bytes A:B`は0-based半開区間`[A, B)`。
-- `--lines A:B`は1-based両端を含む区間`[A, B]`。
+- `--lines A:B` は1始まりで両端を含む区間 `[A, B]` です。pre.8以降の開発版では
+  対象チャンクをそれぞれ最大1回展開し、元の改行を保ったまま選択範囲をメモリに保持します。
 - `A <= B`、lineの`A`は1以上。選択した原文byteをstdoutへ出します。
 
 ```text
@@ -404,7 +413,10 @@ searchで開く際に対象containerとの対応を検証します。
 
 ### `qzt verify <FILE> [--quick|--normal|--deep] [--format text|json]`
 
-既定normal。level flagが複数なら最後が優先です。
+既定はnormalです。公開pre.8は最後に指定した検証レベルを使います。
+pre.8以降の開発版では、`--deep --quick` のように異なるレベルを併記すると
+ファイルを開く前に終了コード `2` で拒否します。同じレベルの重複指定は可能です。
+自動化ではレベルを1つ指定し、JSONの `level` も確認してください。
 
 | level | 検証内容 |
 |---|---|
