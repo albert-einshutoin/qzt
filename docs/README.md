@@ -22,7 +22,8 @@ translations where available.
 
 ## Release and validation evidence
 
-- Current [v0.1.0-pre.8 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8) and [published-asset verification on four native targets](releases/v0.1.0-pre.8-published.md)
+- [v0.1.0-pre.9 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9) and [verification steps](releases/v0.1.0-pre.9-candidate.md)
+- Previous [v0.1.0-pre.8 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8) and [published-asset verification on four native targets](releases/v0.1.0-pre.8-published.md)
 - Historical [pre.6 external validation procedure](guides/external-validation.md) (pinned to pre.6)
 - Historical [v0.1.0-pre.5 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.5), [published-asset verification](https://github.com/albert-einshutoin/qzt/issues/323), and [durable raw evidence](releases/v0.1.0-pre.5-publication-evidence.json)
 - Published [v0.1.0-pre.3 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.3) and [published-asset verification](https://github.com/albert-einshutoin/qzt/issues/313)

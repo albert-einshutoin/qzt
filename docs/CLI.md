@@ -1,10 +1,9 @@
-# qzt CLI Reference (published pre.8; QZT format v0.1)
+# qzt CLI Reference (pre.9; QZT format v0.1)
 
-This page describes the published `v0.1.0-pre.8` CLI, including context,
+This page describes the `v0.1.0-pre.9` CLI, including context,
 and its automation contract. The `--max-build-*` options marked pre.7 below
 first shipped in pre.7; earlier public binaries do not have them.
-Product source is `858d5eeb097ce240a211ca498d88533c71a5b3f4`;
-[actual Release verification](releases/v0.1.0-pre.8-published.md) passed on four native targets.
+See [pre.9 changes and verification steps](releases/v0.1.0-pre.9-candidate.md).
 Use the [fixed-version installation steps](../README.md#install).
 `v0.1` identifies the container format, not the CLI distribution. Examples
 here use the fixture in [Reproducing the examples](#reproducing-the-examples).
@@ -100,7 +99,7 @@ including a dangling symlink, is rejected even when it points elsewhere.
 
 **Published pre.8 can overwrite a redirected input file.** When running
 `qzt pack - -o archive.qzt < input.log`, always choose a separate output.
-The development version also checks regular files redirected directly to
+Pre.9 checks regular files redirected directly to
 stdin, including hard links. Neither version can identify a file behind a pipe.
 
 These commands create a new temporary file in the output directory, preserve
@@ -144,7 +143,7 @@ accepted by stdout cannot be rolled back on later failure.
 
 For command help, use `qzt help <COMMAND>` or `qzt <COMMAND> --help`.
 The published pre.8 CLI treats `--help` and `-h` anywhere in a command as
-a help request. In development builds after pre.8 only the first argument
+a help request. In pre.9 only the first argument
 after the command requests help. For example, `qzt search data.qzt --help`
 searches for the token and `qzt doc bundle.qzt -h` reads document `-h`.
 
@@ -172,8 +171,7 @@ an atomic rename. Peak memory includes the chunk buffer plus `O(chunk_count)`
 chunk metadata; very small configured chunks increase that metadata. Other
 supported profile/Dense combinations read the complete input into memory.
 `qzt pack --profile memory` cannot create the required Document Index. For file
-input, published pre.8 exits `1` after reading the file. Development builds
-after pre.8 reject that option with exit `2` before reading any input.
+input, published pre.8 exits `1` after reading the file. Pre.9 rejects that option with exit `2` before reading any input.
 Use `qzt pack-docs --profile memory` for files. For stdin, use `--profile core`.
 Pack rejects chunk settings, generated indexes, or document metadata that
 exceed default Reader limits. The streaming writer receives an empty
@@ -233,8 +231,7 @@ whole-container prefix checksum or aggregate original checksum; run
 ### `qzt range <FILE> --bytes A:B|--lines A:B`
 
 - `--bytes A:B` is the zero-based half-open interval `[A, B)`.
-- `--lines A:B` is a one-based inclusive interval `[A, B]`. Development builds
-  after pre.8 decode each overlapping chunk at most once and buffer the
+- `--lines A:B` is a one-based inclusive interval `[A, B]`. Pre.9 decodes each overlapping chunk at most once and buffers the
   selected bytes, preserving original line endings.
 - `A <= B`; line `A` must be at least 1. Selected original bytes go to stdout.
 
@@ -270,7 +267,7 @@ reserved for diagnosis. Bytes go to stdout unless `-o` is supplied.
 
 Search verified original UTF-8 bytes.
 
-**Development changes after pre.8** apply to the following search diagnostics
+**Pre.9 changes** apply to the following search diagnostics
 and the optional context check. Published pre.8 lacks these safeguards.
 
 - For literal Japanese or mixed-language text, use an n-gram index, for example
@@ -395,7 +392,7 @@ This read-only step needs only the QZT and requested coordinates/settings:
 qzt context evidence.qzt --offset 65344 --length 28 --before 2 --after 2 --format json
 ```
 
-**Development versions after pre.8** include `source_footer_checksum` in
+**Pre.9** includes `source_footer_checksum` in
 search JSON at the top level and in text metrics. Pass its 64 hex digits
 as `--expect-footer-checksum <HEX>` along with the coordinates from the same
 report. The CLI compares the opened QZT's BLAKE3 Footer Payload checksum
@@ -472,7 +469,7 @@ coverage; successful inspection does not prove that every match has a posting.
 
 ### `qzt sidecar-rebuild <FILE> -o <OUTPUT.qzi> [OPTIONS]`
 
-Development builds after pre.8 accept `--block-bytes <N>` (positive bytes,
+Pre.9 accepts `--block-bytes <N>` (positive bytes,
 KiB, MiB or GiB). For example, `qzt sidecar-rebuild evidence.qzt -o evidence.qzi --index ngram --block-bytes 64KiB`.
 Adjacent whole lines share one posting target up to the given size. A longer
 line stands alone, subject to the same line cap. This reduces repeated
@@ -481,7 +478,7 @@ match on one line. Granule and posting caps count groups and key/group pairs.
 Omit the option to retain one record per line. Grouping does not bound
 vocabulary or guarantee that a build fits.
 
-Published pre.7 and pre.8 binaries support the five `--max-build-*` options listed above
+Binaries from pre.7 onward support the five `--max-build-*` options listed above
 for both token and n-gram indexes. Earlier public binaries do not support them.
 Limits are inclusive; zero permits no units. Invalid values exit 2 before I/O,
 while overruns/overflow exit 1 without a partial index or a new completed QZI.
@@ -503,7 +500,7 @@ sidecar belongs to the selected container when it opens it.
 ### `qzt verify <FILE> [--quick|--normal|--deep] [--format text|json]`
 
 The default level is normal. On published pre.8 the last level flag wins.
-Development builds after pre.8 reject conflicting levels (e.g. `--deep --quick`)
+Pre.9 rejects conflicting levels (e.g. `--deep --quick`)
 with exit `2` before opening the file. Repeating the same level is allowed.
 For automation, request one level and check the JSON `level` field.
 

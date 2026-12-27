@@ -2,11 +2,10 @@
 
 [日本語](public-workflow.ja.md)
 
-The published context-enabled preview is **v0.1.0-pre.8**, from product source
-`858d5eeb097ce240a211ca498d88533c71a5b3f4`. The [actual Release URL verification](../releases/v0.1.0-pre.8-published.md)
-passed the C4 profile on all four native targets, including native Windows
-PowerShell installation. The literal README/guide PowerShell commands also
-passed natively on Windows. No source checkout or Rust build is needed.
+Use the **v0.1.0-pre.9** assets from the
+[release page](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9).
+No source checkout or Rust build is needed. The
+[previous verification record](../releases/v0.1.0-pre.8-published.md) covers pre.8.
 
 ## Select and install
 
@@ -69,7 +68,7 @@ tiny fixture, not a recommended comparison for large inputs.
 
 ## Full context workflow
 
-Use the exact pre.8 binary installed above. The real Release assets passed the published-asset check. Context is mandatory.
+Use the exact pre.9 binary installed above. Context is mandatory.
 
 POSIX requires `jq` and Python 3 in addition to the tools above. Start with the
 verified context-enabled `QZT_BIN` and run:

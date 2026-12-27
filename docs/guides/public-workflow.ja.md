@@ -2,11 +2,10 @@
 
 [English](public-workflow.md)
 
-公開context対応previewは **v0.1.0-pre.8**、product sourceは
-`858d5eeb097ce240a211ca498d88533c71a5b3f4` です。[実Release URL検証](../releases/v0.1.0-pre.8-published.md)は
-native Windows PowerShell導入を含む全4 native targetでC4 profileに成功しました。
-README/guideのPowerShell手順そのものもWindowsでnative実行に成功しました。
-source checkoutやRust buildは不要です。
+この手順は **v0.1.0-pre.9** の公開アーカイブを対象にしています。
+[配布ページ](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9)
+の該当ファイルを使ってください。ソースの取得やRustビルドは不要です。
+[前版の検証記録](../releases/v0.1.0-pre.8-published.md)はpre.8の結果です。
 
 ## artifactを選んで導入する
 
@@ -67,7 +66,7 @@ Deep verifyは`ok=true`、`original_checksum_verified=true`を返し、exportは
 
 ## contextを含む全workflow
 
-上で導入した正確なpre.8 binaryを使います。実Release artifactで公開物検証済みです。contextは必須です。
+上で導入したpre.9の実行ファイルを使います。contextは必須です。
 
 POSIXでは上記の道具に加えて`jq`とPython 3を使います。検証済みのcontext対応
 `QZT_BIN`から開始します。

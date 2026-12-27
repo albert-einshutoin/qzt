@@ -1,6 +1,15 @@
 # QZT Release Checklist
 
-## Published preview: pre.8
+## Technical preview pre.9
+
+Follow the [pre.9 acceptance and publication steps](releases/v0.1.0-pre.9-candidate.md).
+The tag identifies the exact merge commit accepted by the manual candidate run.
+The published verifier requires the same `product_sha` plus the Release run ID and attempt.
+The [release page](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9)
+and [published verification runs](https://github.com/albert-einshutoin/qzt/actions/workflows/verify-published-release.yml)
+show publication and verification independently. Do not run the candidate again after tagging.
+
+## Earlier published preview: pre.8
 
 `v0.1.0-pre.8` is published from `858d5eeb097ce240a211ca498d88533c71a5b3f4`, the
 exact merge SHA of candidate PR #370. The [published record](releases/v0.1.0-pre.8-published.md)
@@ -8,7 +17,7 @@ keeps the exact-source candidate run and the actual Release URL check apart: all
 four native C4 archive/installer workflows, F1 compatibility, native Windows
 PowerShell (installer and literal README/guide commands) and all 14 assets passed.
 Release run 49187865580 attempt 1 passed the protected `release` environment.
-README install paths point to published pre.8. pre.8 contains two breaking reader
+The pre.8 install paths are preserved in the #372 merge. pre.8 contains two breaking reader
 changes that alter which inputs are accepted: `footer_checksum()` and the QZI
 source binding cover only the Footer Payload range (#367), so QZI sidecars for
 containers with bytes between the Footer Payload and the Trailer do not bind
