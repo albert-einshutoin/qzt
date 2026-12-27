@@ -22,6 +22,24 @@ spec.loader.exec_module(candidate)
 
 
 class VersionBoundaryTests(unittest.TestCase):
+    def test_posting_limit_requires_the_selected_error_contract(self):
+        current = "v0.1.0-pre.9"
+        old = "v0.1.0-pre.8"
+        text = b"qzt search: a resource limit was exceeded"
+        detail = {"error": "resource_limit_exceeded", "phase": "posting_read",
+                  "limit": "max_posting_bytes", "configured": 0, "requested": 2}
+        encoded = json.dumps(detail).encode()
+        candidate.check_posting_limit(current, b"", encoded)
+        candidate.check_posting_limit(old, b"", text)
+        for tag, out, err in [(current, b"", text), (current, b"{}", encoded),
+                              (old, b"", encoded), (current, b"", text + encoded)]:
+            with self.subTest(tag=tag, out=out, err=err), self.assertRaises((ValueError, RuntimeError)):
+                candidate.check_posting_limit(tag, out, err)
+        for field, value in [("phase", "query"), ("limit", "max_posting_ids"),
+                             ("configured", False), ("requested", 1)]:
+            with self.subTest(field=field), self.assertRaisesRegex(RuntimeError, "wrong posting limit"):
+                candidate.check_posting_limit(current, b"", json.dumps({**detail, field: value}).encode())
+
     def test_unknown_profile_is_not_a_legacy_success(self):
         with patch.object(candidate, "smoke") as smoke:
             with self.assertRaisesRegex(RuntimeError, "unsupported smoke profile"):

@@ -177,6 +177,20 @@ def smoke_repeated_keys(binary, work):
     return "passed"
 
 
+def check_posting_limit(tag, out, err):
+    require(not out, "posting hard error became a report")
+    # Released previews through pre.8 used text even for JSON queries.
+    if re.fullmatch(r"v0\.1\.0-pre\.[2-8]", tag):
+        require(b"resource limit" in err, "missing historical posting limit error")
+        return
+    # The fixture has two one-byte posting IDs for "error".
+    detail = json.loads(err)
+    require(detail == {"error": "resource_limit_exceeded", "phase": "posting_read",
+                       "limit": "max_posting_bytes", "configured": 0, "requested": 2}
+            and type(detail["configured"]) is int and type(detail["requested"]) is int,
+            "wrong posting limit diagnostic")
+
+
 def smoke(binary, work, vectors_dir, target, expected_tag):
     require(command(binary, work, "--version")[0].strip() == expected_version(expected_tag).encode(),
             "wrong binary version")
@@ -215,7 +229,7 @@ def smoke(binary, work, vectors_dir, target, expected_tag):
             len(capped["hits"]) == 1 and capped["hits"][0]["logical_offset"] == 11 and
             capped["index_coverage_verified"] is False, "incorrect verified partial result")
     out, err = command(binary, work, *search_args, "--max-posting-bytes", "0", "--format", "json", exit_code=1)
-    require(not out and b"resource limit" in err, "posting hard error became a report")
+    check_posting_limit(expected_tag, out, err)
 
     verified = json.loads(command(binary, work, "verify", "app.qzt", "--deep", "--format", "json")[0])
     require(verified["ok"] is True and verified["level"] == "deep" and
