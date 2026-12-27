@@ -240,9 +240,22 @@ pre.8には含まれません。
 - 日本語や英語との混在文字列をそのまま検索する場合は、まず
   `qzt search evidence.qzt '障害' --index ngram --ngram 2 --format json`
   を試してください。幅はUnicodeスカラー値の個数です。各行の末尾のLFも検索できます。
-  LFの後にも文字が続く検索は未対応で、結果は0件になり、
-  `incomplete_reason="query_crosses_line_boundary"` を返します。
-  `capped=false` でも原文に存在しないとは判断できません。
+  複数行の検索では、最長の行断片のキーから候補を絞り、CRやLFを含めた
+  検索文字列全体を原文と照合します。全断片が幅 `n` 未満でも、完全と宣言された
+  1行1レコードの索引なら、候補数・作業量の上限内で行境界を利用できます。
+  行をまとめた索引で `query_shorter_than_ngram_n` が返るときは幅を小さく
+  してください。単一行の検索には引き続き `n` 文字以上必要です。
+- `--query <QUERY>` を繰り返すと先頭を含む最大64件で同じファイルと索引を
+  再利用します。上限は検索ごとに適用し、JSONは入力順に1行1件で返します。
+  一括出力は合計16 MiBまで保持し、検索エラーや超過時は標準出力を空にします。
+- `--context <N>` で先頭N件（検索ごとに1〜5件）の抜粋をヒット順に追加します。
+  JSONは `contexts` 配列、テキストは末尾に表示します。抜粋は同じファイルを
+  開いたまま、各回独立の `context` 既定値（前後各2行など）で読みます。
+  検索の計測値には抜粋取得を含めません。取得エラー時はコマンドが失敗します。
+  このオプションを省くと従来と同じ形式です。
+
+  `qzt search evidence.qzt timeout --query retry --sidecar evidence.qzi --context 1 --format json`
+
 - 検索結果の `source_footer_checksum` は16進64桁です。座標とともに
   `context --expect-footer-checksum` に渡すと、原本を照合できます。
 - token検索の対象はASCII英数字と `_`、`-` です。JSONの `token_keys` には検索に必要な
@@ -255,7 +268,7 @@ pre.8には含まれません。
 - `search --format json` が名前付きの上限超過で失敗した場合は終了コード `1`、stdoutは空です。
   stderrには `{"error":"resource_limit_exceeded","phase":"index_build","limit":"max_build_postings","configured":8000000,"requested":8000001}`
   のように1つのJSONを返します。処理段階は `index_build`、`query`、`posting_read`、
-  `posting_intersection` です。`requested` は超過した時点で必要な値で、完了までにさらに
+  `posting_intersection`、`batch_output` です。`requested` は超過した時点で必要な値で、完了までにさらに
   増える場合があります。途中打ち切りの結果は引き続き `capped` で判別できます。
   text出力と `sidecar-rebuild` のエラーにも対象のオプション名を表示します。
 - `search` と `inspect-sidecar` はQZIの原本不一致、QZI自体の異常、QZTの読み取りエラーを
@@ -401,6 +414,14 @@ quick構造検証までです。Core全体の検証には`qzt verify <FILE.qzt> 
 inspection成功でも全一致箇所にpostingがあるとは証明できません。
 
 ### `qzt sidecar-rebuild <FILE> -o <OUTPUT.qzi> [OPTIONS]`
+
+pre.8以降の開発版で `--block-bytes <N>`（正のバイト数、KiB、MiB、GiB）を指定できます。
+例は `qzt sidecar-rebuild evidence.qzt -o evidence.qzi --index ngram --block-bytes 64KiB` です。
+指定サイズまで連続する行をまとめて索引に記録します。指定より長い行は単独で記録し、
+行サイズ制限も適用します。重複する記録を減らせる一方、照合時の読み取りが増える
+場合があります。tokenは引き続き同じ行に全キーが必要です。granule数は行のグループ数、
+posting数はキーとグループの組の数で計算します。省略時は従来の1行単位です。
+異なるキーの数は減らないため、データによっては引き続き上限に達します。
 
 QZIを作ります。`--index token|ngram`（既定token）、`--ngram <N>`（既定3）、
 `--max-line-bytes <N|NKiB|NMiB|NGiB>`（既定16 MiB、LFと直前のCRを含む）、

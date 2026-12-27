@@ -410,10 +410,20 @@ Range semantics: `--bytes A:B` is a half-open byte range `[A, B)`, while
 the same raw line bytes as `qzt range FILE --lines N:N` — a convenience wrapper
 for a single-line range. On an empty container, `qzt line FILE 1` writes no
 stdout, reports that the line is out of range, and exits with exit code **1**.
-An n-gram query shorter
+A single-line n-gram query shorter
 than the index `n` (default 3) cannot be answered by the index; instead of a
 confident empty result the CLI reports
 `incomplete_reason=query_shorter_than_ngram_n` and prints a warning.
+
+**Development builds after pre.8** can verify multiline n-gram literals,
+group lines for a smaller index, and return excerpts for several queries
+from one open file. See [CLI limits](docs/CLI.md) and
+[local measurements](docs/benchmarks/grouped-search.md).
+
+```sh
+qzt sidecar-rebuild file.qzt -o file.qzi --index ngram --block-bytes 64KiB
+qzt search file.qzt timeout --query retry --sidecar file.qzi --context 1 --format json
+```
 
 ## Exit Codes
 
@@ -477,7 +487,7 @@ stdin input and exit with code **2** as usage errors.
 
 ### n-gram query is shorter than index `n`
 
-If a query is shorter than the sidecar's n-gram `n` (default 3), the index
+If a single-line query is shorter than the sidecar's n-gram `n` (default 3), the index
 cannot answer it. Search does not report a confident empty result; it prints a
 warning and sets `incomplete_reason=query_shorter_than_ngram_n`.
 
@@ -487,8 +497,8 @@ A token query containing only whitespace, punctuation, or non-ASCII text has
 no token keys under the ASCII tokenization contract. Search does not report a
 confident empty result; it exits successfully with a warning and sets
 `incomplete_reason=query_has_no_indexable_tokens`. This differs from
-`query_shorter_than_ngram_n`, which applies only to an n-gram query shorter
-than the configured `n`. Use n-gram search for substring or CJK-style input.
+`query_shorter_than_ngram_n`, which indicates that no line fragment supplies
+an n-gram of the configured width and indexed boundaries cannot answer the query. Use n-gram search for substring or CJK-style input.
 
 ### Memory profile requires a Document Index
 

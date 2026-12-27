@@ -52,19 +52,38 @@ fn json_search(dir: &Path, query: &str, flags: &[&str]) -> (Value, String) {
 }
 
 #[test]
-fn ngram_reports_cross_line_queries_but_accepts_a_trailing_lf() {
+fn ngram_verifies_across_line_boundaries_and_honors_limits() {
     let dir = fixture();
     for flags in [&["--index", "ngram"][..], &["--sidecar", "n"]] {
-        let (hit, _) = json_search(dir.path(), "dirty\n", flags);
-        assert_eq!(hit["hits"][0]["logical_offset"], 0);
-        assert!(hit["incomplete_reason"].is_null());
-        for query in ["dirty\n2026", "x\r\ny", "\n\n"] {
-            let (miss, warning) = json_search(dir.path(), query, flags);
+        for (query, offset) in [
+            ("dirty\n", 0),
+            ("rty\n2026", 2),
+            ("\n2026\nsame d", 5),
+            ("dirty\n2026\nsa", 0),
+        ] {
+            let (hit, warning) = json_search(dir.path(), query, flags);
+            assert_eq!(hit["hits"][0]["logical_offset"], offset, "{hit}");
+            assert_eq!(hit["hits"][0]["byte_length"], query.len());
+            assert!(hit["incomplete_reason"].is_null());
+            assert_eq!(warning, "");
+        }
+        for query in ["x\r\ny", "\n\n", "dirty\n2025", "RuntimeError\nnext"] {
+            let (miss, _) = json_search(dir.path(), query, flags);
             assert_eq!(miss["hits"], json!([]));
-            assert_eq!(miss["capped"], false);
-            assert_eq!(miss["incomplete_reason"], "query_crosses_line_boundary");
-            assert_eq!(miss["metrics"]["term_lookups"], 0);
-            assert!(warning.contains("query_crosses_line_boundary"));
+            assert!(miss["incomplete_reason"].is_null());
+        }
+        for (flag, reason) in [
+            ("--max-candidates", "max_candidate_granules"),
+            ("--max-decoded-bytes", "max_decoded_bytes"),
+            (
+                "--max-physical-decoded-chunks",
+                "max_physical_decoded_chunks",
+            ),
+        ] {
+            let (capped, _) =
+                json_search(dir.path(), "dirty\n2026", &[flags, &[flag, "0"]].concat());
+            assert_eq!(capped["stop_reason"], reason);
+            assert_eq!(capped["metrics"]["physical_decoded_chunks"], 0);
         }
     }
 }
@@ -246,4 +265,209 @@ fn sidecar_mismatch_and_damage_are_distinct_from_container_errors() {
             }
         }
     }
+}
+
+#[test]
+fn batches_preserve_order_context_and_atomic_error_output() {
+    let dir = fixture();
+    for flags in [
+        &["--index", "ngram"][..],
+        &["--sidecar", "n"],
+        &["--sidecar", "t"],
+        &[],
+    ] {
+        let args = [
+            &[
+                "search",
+                "a",
+                "dirty",
+                "--query",
+                "missing",
+                "--query",
+                "same",
+                "--context",
+                "1",
+                "--format",
+                "json",
+            ][..],
+            flags,
+        ]
+        .concat();
+        let out = run(dir.path(), &args, 0);
+        let rows = String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 3);
+        for (row, q) in rows.iter().zip(["dirty", "missing", "same"]) {
+            let (single, _) = json_search(dir.path(), q, flags);
+            assert_eq!(row["metrics"]["query"], q);
+            assert_eq!(row["hits"], single["hits"]);
+            assert_eq!(
+                row["source_footer_checksum"],
+                single["source_footer_checksum"]
+            );
+            assert!(single.get("contexts").is_none());
+        }
+        assert_eq!(rows[1]["contexts"], json!([]));
+        assert_eq!(rows[2]["contexts"][0]["hit"]["logical_offset"], 11);
+        assert_eq!(
+            rows[0]["contexts"][0]["verification"]["search_query_verified"],
+            false
+        );
+    }
+    let error = run(
+        dir.path(),
+        &[
+            "search",
+            "a",
+            "障害",
+            "--format",
+            "json",
+            "--query",
+            "foo bar",
+            "--max-query-terms",
+            "1",
+        ],
+        1,
+    );
+    let detail: Value = serde_json::from_slice(&error.stderr).unwrap();
+    assert_eq!(detail["limit"], "max_query_terms");
+    for count in ["0", "6", "bad"] {
+        run(dir.path(), &["search", "a", "dirty", "--context", count], 2);
+    }
+    let text = run(
+        dir.path(),
+        &[
+            "search",
+            "a",
+            "dirty\n2026",
+            "--sidecar",
+            "n",
+            "--context",
+            "1",
+        ],
+        0,
+    );
+    assert!(
+        String::from_utf8(text.stdout)
+            .unwrap()
+            .contains("hit 0:10 (10 bytes)\nmapping: ")
+    );
+}
+
+#[test]
+fn grouped_postings_keep_line_semantics_and_verify_overlapping_unicode_windows() {
+    let dir = fixture();
+    let data = "赤\r\n東京\n\n\n赤\r\n東京\nblue\nred\n";
+    let bytes = pack_bytes_with_container_id(
+        data.as_bytes(),
+        [4; 16],
+        WriterOptions {
+            chunker: qzt::ChunkerOptions {
+                target_chunk_size: 6,
+                max_chunk_size: 6,
+            },
+            zstd_level: 0,
+        },
+    )
+    .unwrap();
+    fs::write(dir.path().join("a"), &bytes).unwrap();
+    for block in ["1", "12", "1KiB"] {
+        run(
+            dir.path(),
+            &[
+                "sidecar-rebuild",
+                "a",
+                "--index",
+                "ngram",
+                "--ngram",
+                "2",
+                "--block-bytes",
+                block,
+                "-o",
+                "group",
+            ],
+            0,
+        );
+        let flags = &["--sidecar", "group"];
+        for query in [
+            "赤\r\n東京",
+            "\n東京\n",
+            "東京\n\n\n赤",
+            "京\nblue",
+            "赤\n東京",
+        ] {
+            let (row, _) = json_search(dir.path(), query, flags);
+            let actual = row["hits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|hit| hit["logical_offset"].as_u64().unwrap())
+                .collect::<Vec<_>>();
+            let expected = data
+                .match_indices(query)
+                .map(|(n, _)| n as u64)
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected, "{block} {query} {row}");
+            assert!(row["incomplete_reason"].is_null());
+        }
+        let (short, _) = json_search(dir.path(), "\n\n", flags);
+        if block == "1" {
+            assert_eq!(short["hits"].as_array().unwrap().len(), 2);
+        } else {
+            assert_eq!(short["incomplete_reason"], "query_shorter_than_ngram_n");
+        }
+    }
+    let args = [
+        "sidecar-rebuild",
+        "a",
+        "--max-build-granules",
+        "1",
+        "-o",
+        "token",
+    ];
+    run(dir.path(), &args, 1);
+    run(
+        dir.path(),
+        &[&args[..], &["--block-bytes", "1KiB"]].concat(),
+        0,
+    );
+    let (row, _) = json_search(dir.path(), "blue red", &["--sidecar", "token"]);
+    assert_eq!(row["hits"], json!([]));
+    run(
+        dir.path(),
+        &[&args[..], &["--block-bytes", "0"]].concat(),
+        2,
+    );
+    run(
+        dir.path(),
+        &[
+            &args[..],
+            &["--block-bytes", "1KiB", "--max-line-bytes", "6"],
+        ]
+        .concat(),
+        1,
+    );
+    let (row, _) = json_search(dir.path(), "blue", &["--sidecar", "token"]);
+    assert_eq!(row["hits"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn batch_count_and_output_caps_leave_stdout_empty() {
+    let dir = fixture();
+    let mut args = vec!["search", "a", "a", "--format", "json"];
+    for _ in 0..64 {
+        args.extend(["--query", "a"]);
+    }
+    run(dir.path(), &args, 2);
+    let data =
+        pack_bytes_with_container_id(&b"a ".repeat(10_000), [3; 16], WriterOptions::default())
+            .unwrap();
+    fs::write(dir.path().join("a"), data).unwrap();
+    let error = run(dir.path(), &args[..5 + 2 * 16], 1);
+    let detail: Value = serde_json::from_slice(&error.stderr).unwrap();
+    assert_eq!(detail["limit"], "max_batch_bytes");
+    assert_eq!(detail["configured"], 16 * 1024 * 1024);
 }

@@ -28,6 +28,14 @@ In development builds after pre.8, `QztReader::read_lines_raw(first, last)` and
 range with original line endings. Reversed or out-of-bounds intervals return
 `QztError::LineOutOfRange`. The CLI uses one-based inclusive line numbers.
 
+Development builds after pre.8 also expose
+`build_search_sidecar_from_file_grouped(reader, kind, options, block_bytes)`.
+Zero selects the existing single-line policy. A positive value groups adjacent
+whole lines for postings, with explicit QZI v2 line metadata. The existing
+build functions retain their signatures and defaults. Multiline n-gram
+literals can now produce verified hits. Consumers should check the report
+status fields even when there are no hits.
+
 Search callers should use `SearchOptions { field, ..SearchOptions::default() }`.
 Issue #292 adds fields to public `VerifyReport`: `compressed_checksum_chunks`,
 `decoded_chunks`, `original_checksum_verified`, `container_checksum_status`,

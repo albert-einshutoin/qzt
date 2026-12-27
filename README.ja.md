@@ -380,8 +380,17 @@ range の範囲指定: `--bytes A:B` は half-open なバイト範囲 `[A, B)`�
 range の便利なショートカット）。空のcontainerでは`qzt line FILE 1`はstdoutへ
 何も書かず、lineが範囲外だと報告してexit code **1**で終了します。
 index の `n`（デフォルト 3）より
-短い n-gram query は index では回答できないため、確信を持った 0 件ではなく
+短い単一行の n-gram query は index では回答できないため、確信を持った 0 件ではなく
 `incomplete_reason=query_shorter_than_ngram_n` と警告を出力します。
+
+**pre.8公開後の開発版**では、改行を含む文字列を検索できます。複数の行を
+まとめると索引を小さくでき、ファイルを一度開くだけで複数の検索語の前後を
+取得できます。[CLIの上限](docs/CLI.ja.md)と[ローカル計測](docs/benchmarks/grouped-search.md)を参照してください。
+
+```sh
+qzt sidecar-rebuild file.qzt -o file.qzi --index ngram --block-bytes 64KiB
+qzt search file.qzt timeout --query retry --sidecar file.qzi --context 1 --format json
+```
 
 ## 終了コード
 
@@ -442,7 +451,7 @@ usage error として exit code **2** を返します。
 
 ### n-gram query が index の `n` より短い
 
-query が sidecar の n-gram `n`（デフォルト 3）より短い場合、index では回答できません。
+単一行の query が sidecar の n-gram `n`（デフォルト 3）より短い場合、index では回答できません。
 確信を持った 0 件として扱わず、警告と
 `incomplete_reason=query_shorter_than_ngram_n` を返します。
 

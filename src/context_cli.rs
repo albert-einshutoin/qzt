@@ -163,6 +163,22 @@ fn build(path: &str, options: &Options) -> CliResult<String> {
     Ok(excerpt(&reader, options)?)
 }
 
+pub(super) fn for_hit(
+    reader: &QztFileReader<impl ReadAt>,
+    hit: &qzt::SearchHit,
+    json: bool,
+) -> qzt::Result<String> {
+    excerpt(
+        reader,
+        &Options {
+            offset: Some(hit.logical_offset),
+            length: Some(hit.byte_length),
+            json,
+            ..Options::default()
+        },
+    )
+}
+
 fn excerpt(reader: &QztFileReader<impl ReadAt>, options: &Options) -> qzt::Result<String> {
     let details = reader.skeleton_details();
     let hit_start = options.offset.ok_or(QztError::ContainerCorrupt)?;

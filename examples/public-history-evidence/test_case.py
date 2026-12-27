@@ -284,8 +284,6 @@ class PublicHistoryEvidence(unittest.TestCase):
                  "capped": False, "stop_reason": None,
                  "index_complete_declared": True, "index_coverage_verified": False, "incomplete_reason": None}
         self.assertIsNone(module.search_status(valid, "query"))
-        crossed = dict(valid, incomplete_reason="query_crosses_line_boundary")
-        self.assertEqual(module.search_status(crossed, "query")["kind"], "partial_unknown")
         for fields in [{"token_keys": ["x"]}, {"ignored_non_ascii": True}, {"source_footer_checksum": "abc"}]:
             with self.assertRaises(RuntimeError):
                 module.search_status(dict(valid, **fields), "query")
