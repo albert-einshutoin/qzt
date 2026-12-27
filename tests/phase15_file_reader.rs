@@ -142,7 +142,7 @@ fn inclusive_lines_read_each_touched_chunk_once_with_and_without_dense_index() {
                     Err(qzt::QztError::LineOutOfRange)
                 );
             }
-            assert!(reads.lock().unwrap().is_empty());
+            assert_eq!(*reads.lock().unwrap(), [] as [(u64, u64); 0]);
         }
     }
 }

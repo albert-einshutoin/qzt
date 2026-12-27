@@ -34,7 +34,9 @@ fn help_flags_in_query_and_document_id_are_literal_data() {
         ]);
         let report: serde_json::Value = serde_json::from_slice(&raw).unwrap();
         assert_eq!(report["metrics"]["query"], flag);
-        assert!(!report["hits"].as_array().unwrap().is_empty());
+        // The literal "-h" also occurs inside "--help".
+        let expected_hits = if flag == "-h" { 2 } else { 1 };
+        assert_eq!(report["hits"].as_array().unwrap().len(), expected_hits);
         assert_eq!(
             run(&["doc", "bundle.qzt", flag]),
             format!("{flag}\n").as_bytes()
@@ -75,7 +77,7 @@ fn verify_accepts_repeated_levels_and_rejects_conflicts_before_open() {
                 .output()
                 .unwrap();
             assert_eq!(out.status.code(), Some(2), "{first} {second}");
-            assert!(out.stdout.is_empty());
+            assert_eq!(out.stdout, [] as [u8; 0]);
             assert!(String::from_utf8_lossy(&out.stderr).contains("conflicting"));
         }
     }
@@ -112,7 +114,7 @@ fn line_stdout_is_byte_identical_to_the_same_single_line_range() {
     assert_eq!(suffix.stdout, lines[1..].concat());
     let invalid = range("1:4");
     assert_eq!(invalid.status.code(), Some(1));
-    assert!(invalid.stdout.is_empty());
+    assert_eq!(invalid.stdout, [] as [u8; 0]);
 
     for (line_number, expected) in (1_u64..).zip(lines) {
         let line_stdout = output_success(

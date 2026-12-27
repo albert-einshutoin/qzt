@@ -260,7 +260,7 @@ fn pack_memory_profile_error_explains_the_document_index_requirement() {
             output.to_str().unwrap(),
         ]);
         assert_eq!(result.status.code(), Some(2));
-        assert!(result.stdout.is_empty());
+        assert_eq!(result.stdout, [] as [u8; 0]);
         let stderr = String::from_utf8_lossy(&result.stderr);
         for hint in ["DocumentIndex", "pack-docs", "WriterBuilder"] {
             assert!(stderr.contains(hint), "{stderr}");
