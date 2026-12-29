@@ -1,0 +1,246 @@
+use qzt::{
+    DiskQzi, QziFileSidecar, QztError, QztFileReader, SearchError, SidecarIndexKind,
+    build_disk_qzi, build_search_sidecar, pack_bytes, pack_bytes_with_container_id,
+};
+use std::fs;
+use support::{CountingReadAt, writer_options};
+mod support;
+
+// A single build needs 129 file descriptors. Share the process's descriptor
+// budget even when the test harness runs multiple cases at a limit of 256.
+fn build_serially(
+    reader: &QztFileReader<impl qzt::ReadAt>,
+    path: &std::path::Path,
+) -> Result<qzt::DiskQziStats, SearchError> {
+    static BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = BUILD.lock().unwrap();
+    build_disk_qzi(reader, path)
+}
+
+fn counted(input: &[u8]) -> QztFileReader<CountingReadAt> {
+    let bytes = pack_bytes_with_container_id(input, [7; 16], writer_options(8192, 8192)).unwrap();
+    let len = bytes.len() as u64;
+    QztFileReader::open_read_at(CountingReadAt::new(bytes), len).unwrap()
+}
+
+#[test]
+fn boundary_postings_and_windows_need_no_source_io() {
+    let mut text = "a".repeat(65535);
+    text.push_str("😀水\nxyz");
+    text.push_str(&"b".repeat(65536));
+    text.push_str("😀水\nxyzaaaaa");
+    let raw = pack_bytes(text.as_bytes(), writer_options(8192, 8192)).unwrap();
+    let body = CountingReadAt::new(raw);
+    let reader = QztFileReader::open_read_at(body.clone(), body.bytes.len() as u64).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.qzi");
+    let stats = build_serially(&reader, &path).unwrap();
+    let source = CountingReadAt::new(fs::read(&path).unwrap());
+    body.reads.lock().unwrap().clear();
+    let index = DiskQzi::open_read_at(source.clone(), stats.index_bytes, &reader).unwrap();
+    let open_reads = source
+        .reads
+        .lock()
+        .unwrap()
+        .drain(..)
+        .map(|(_, n)| n)
+        .sum::<u64>();
+    assert!(open_reads < stats.index_bytes);
+    assert_eq!(index.postings("😀水\n").unwrap().block_ids, [0, 2]);
+    assert_eq!(source.reads.lock().unwrap().len(), 1);
+    assert_eq!(index.postings("水\nx").unwrap().block_ids, [1, 2]);
+    let ranges = index.candidates("😀水\nxyz").unwrap();
+    assert_eq!(ranges.len(), 2);
+    assert_eq!(ranges[0].logical_offset, 0);
+    assert_eq!(ranges[0].byte_length, 65536 + 10);
+    assert_eq!(
+        ranges[1].logical_offset + ranges[1].byte_length,
+        text.len() as u64
+    );
+    assert!(index.candidates("absent").unwrap().is_empty());
+    assert!(index.postings("ab").is_err());
+    assert!(index.postings("abcd").is_err());
+    assert!(index.candidates("xy").is_err());
+    assert!(matches!(
+        index.candidates(&"a".repeat(257)),
+        Err(SearchError::Limit { .. })
+    ));
+    assert!(
+        index
+            .visit_matches(&reader, "aaa", 0, |_| panic!())
+            .is_err()
+    );
+    assert!(body.reads.lock().unwrap().is_empty());
+    for q in [
+        "aaaa",
+        "😀水\nxyz",
+        "水\nxyz",
+        "bbb",
+        "\nxy",
+        "absent",
+        "aaabbb",
+    ] {
+        let mut offsets = Vec::new();
+        let decoded = index
+            .visit_matches(&reader, q, text.len() as u64, |hit| {
+                assert_eq!(hit.source, "verified_original_bytes");
+                offsets.push(hit.logical_offset);
+            })
+            .unwrap();
+        let expected = text
+            .as_bytes()
+            .windows(q.len())
+            .enumerate()
+            .filter_map(|(i, w)| (w == q.as_bytes()).then_some(i as u64))
+            .collect::<Vec<_>>();
+        assert_eq!(offsets, expected);
+        assert!(decoded <= text.len() as u64);
+    }
+    assert!(!body.reads.lock().unwrap().is_empty());
+}
+
+#[test]
+fn large_vocabulary_and_partial_reads() {
+    let mut text = String::new();
+    for c in (0x10000..0x26000).filter_map(char::from_u32) {
+        text.extend(['a', c, 'b']);
+    }
+    let reader = counted(text.as_bytes());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.qzi");
+    let stats = build_serially(&reader, &path).unwrap();
+    assert!(stats.terms > 262_144);
+    assert_eq!(stats.postings, stats.terms);
+    let data = CountingReadAt::new(fs::read(&path).unwrap());
+    let disk = DiskQzi::open_read_at(data.clone(), stats.index_bytes, &reader).unwrap();
+    let query = &text[0..6];
+    assert_eq!(disk.postings(query).unwrap().block_ids, [0]);
+    assert!(
+        data.reads
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, n)| *n)
+            .sum::<u64>()
+            < stats.index_bytes / 2
+    );
+    let mut hits = vec![];
+    disk.visit_matches(&reader, query, u64::MAX, |hit| {
+        hits.push(hit.logical_offset);
+    })
+    .unwrap();
+    assert_eq!(hits, [0]);
+}
+
+#[test]
+fn corruption_binding_and_legacy_separation() {
+    let reader = counted(b"abc");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("disk.qzi");
+    let stats = build_serially(&reader, &path).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let len = stats.index_bytes;
+    assert_eq!(bytes.len() as u64, len);
+    assert!(build_serially(&reader, &path).is_err());
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert!(QziFileSidecar::open_read_at(bytes.clone(), len, &reader).is_err());
+    let raw = pack_bytes(b"abc", writer_options(16, 16)).unwrap();
+    let old = build_search_sidecar(&raw, SidecarIndexKind::Ngram { n: 3 }).unwrap();
+    assert!(matches!(
+        DiskQzi::open_read_at(old.as_slice(), old.len() as u64, &reader),
+        Err(SearchError::Sidecar(QztError::UnsupportedVersion))
+    ));
+    assert!(DiskQzi::open_read_at(bytes.as_slice(), len - 1, &reader).is_err());
+    assert!(DiskQzi::open_read_at(bytes.as_slice(), len + 1, &reader).is_err());
+    let other = counted(b"abd");
+    assert!(matches!(
+        DiskQzi::open_path(&path, &other),
+        Err(SearchError::SidecarMismatch(_))
+    ));
+    let disk = DiskQzi::open_path(&path, &reader).unwrap();
+    assert!(matches!(
+        disk.visit_matches(&other, "abc", 100, |_| panic!()),
+        Err(SearchError::SidecarMismatch(_))
+    ));
+    let mut bad = bytes.clone();
+    bad[72] ^= 1;
+    assert!(DiskQzi::open_read_at(bad, len, &reader).is_err());
+    // Recompute both integrity layers to exercise structural checks even
+    // when the producer controls the digests. There is just one posting.
+    let header = bytes.len() - 13;
+    let mut forged = bytes.clone();
+    let pos = (64..header - 32)
+        .step_by(40)
+        .find(|i| forged[*i..*i + 8] == len.to_le_bytes())
+        .unwrap();
+    *forged.last_mut().unwrap() = 4; // block 1 does not exist
+    let digest = blake3::hash(&forged[header..]);
+    forged[pos + 8..pos + 40].copy_from_slice(digest.as_bytes());
+    let digest = blake3::hash(&forged[..header - 32]);
+    forged[header - 32..header].copy_from_slice(digest.as_bytes());
+    let malformed = DiskQzi::open_read_at(forged, len, &reader).unwrap();
+    assert!(malformed.postings("abc").is_err());
+    let mut bad = bytes;
+    *bad.last_mut().unwrap() ^= 1;
+    let corrupt = DiskQzi::open_read_at(bad, len, &reader).unwrap();
+    assert!(corrupt.postings("abc").is_err());
+    assert!(corrupt.candidates("abc").is_err());
+}
+
+#[test]
+fn empty_source_and_failure_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("index.qzi");
+    let mut broken = pack_bytes(b"broken", writer_options(16, 16)).unwrap();
+    let len = broken.len() as u64;
+    let reader = QztFileReader::open_read_at(broken.clone(), len).unwrap();
+    let offset =
+        usize::try_from(reader.skeleton_details().chunk_entries[0].physical_offset).unwrap();
+    broken[offset] ^= 1;
+    let broken = QztFileReader::open_read_at(broken, len).unwrap();
+    assert!(matches!(
+        build_serially(&broken, &path),
+        Err(SearchError::Qzt(QztError::CompressedChunkChecksumMismatch))
+    ));
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    let empty = counted(b"");
+    let stats = build_serially(&empty, &path).unwrap();
+    assert_eq!(stats.postings, 0);
+    let index = DiskQzi::open_path(&path, &empty).unwrap();
+    assert!(index.postings("abc").unwrap().block_ids.is_empty());
+    assert_eq!(
+        index.visit_matches(&empty, "abc", 0, |_| panic!()).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn next_block_only_counts_at_the_edge_and_false_positives_stay_unverified() {
+    let mut text = String::from("abc");
+    text.push_str(&"x".repeat(65536 - 3));
+    text.push_str("bcd abc bcd");
+    text.push_str(&"x".repeat(65536 - 11 - 128));
+    let needle = format!("{}{}", "y".repeat(128), "z".repeat(128));
+    text.push_str(&needle);
+    let reader = counted(text.as_bytes());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edge.qzi");
+    build_serially(&reader, &path).unwrap();
+    let index = DiskQzi::open_path(&path, &reader).unwrap();
+    assert_eq!(index.postings("abc").unwrap().block_ids, [0, 1]);
+    let ranges = index.candidates("abcd").unwrap();
+    assert_eq!(ranges.len(), 1);
+    assert_eq!(ranges[0].logical_offset, 65536);
+    index
+        .visit_matches(&reader, "abcd", u64::MAX, |_| {
+            panic!("unverified candidate reported as a hit")
+        })
+        .unwrap();
+    let mut starts = Vec::new();
+    index
+        .visit_matches(&reader, &needle, u64::MAX, |h| {
+            starts.push(h.logical_offset);
+        })
+        .unwrap();
+    assert_eq!(starts, [131_072 - 128]);
+}

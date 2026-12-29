@@ -25,6 +25,7 @@ internal_module!(cbor);
 internal_module!(chunk_table);
 internal_module!(chunker);
 mod codec;
+mod disk_qzi;
 internal_module!(corpus);
 internal_module!(dense_line_index);
 internal_module!(error);
@@ -49,6 +50,7 @@ pub use benchmark::{
 };
 pub use chunker::ChunkerOptions;
 pub use corpus::{CorpusKind, ValidationCorpusOptions, generate_validation_corpus};
+pub use disk_qzi::{DiskQzi, DiskQziStats, UnverifiedPostings, UnverifiedRange, build_disk_qzi};
 pub use error::{QztError, Result, SearchError};
 pub use io::ReadAt;
 pub use limits::ResourceLimits;

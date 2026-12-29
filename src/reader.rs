@@ -1440,6 +1440,17 @@ fn verify_deep_entries(
     Ok(report_for_level(details, VerifyLevel::Deep, decoded_bytes))
 }
 
+#[cfg(feature = "internal-testing")]
+thread_local! {
+    static CHUNK_DECODES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Return and reset QZT decompression calls on this benchmark thread.
+#[cfg(feature = "internal-testing")]
+pub fn take_chunk_decodes() -> u64 {
+    CHUNK_DECODES.with(std::cell::Cell::take)
+}
+
 fn decode_compressed_entry(
     entry: &ChunkEntry,
     compressed: &[u8],
@@ -1458,6 +1469,8 @@ fn decode_compressed_entry(
             .map(|dictionary| dictionary.bytes.as_slice())
             .ok_or(QztError::MissingDictionary)?
     };
+    #[cfg(feature = "internal-testing")]
+    CHUNK_DECODES.with(|calls| calls.set(calls.get().saturating_add(1)));
     let decoded = decode_chunk(compressed, dictionary, entry.uncompressed_size)?;
     if usize_to_u64(decoded.len())? != entry.uncompressed_size {
         return Err(QztError::ChunkSizeMismatch);
