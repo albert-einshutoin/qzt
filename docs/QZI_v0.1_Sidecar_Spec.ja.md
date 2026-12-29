@@ -10,6 +10,8 @@
 
 QZI は QZT（`.qzt`）Core コンテナ上に構築される **派生・再構築可能・非信頼** の index です。Core コンテナ形式の一部ではありません。Core の意味論は [QZT v0.1 Core Spec](QZT_v0.1_Core_Spec.ja.md) 第 30 節を参照してください。
 
+別形式の[ディスク版QZI](disk-qzi.md)（`QZIDSK01`）は、このv1/v2仕様の対象外です。
+
 ```text
 .qzt = cold, immutable, verifiable evidence container
 .qzi = hot, rebuildable search index bound to one source container

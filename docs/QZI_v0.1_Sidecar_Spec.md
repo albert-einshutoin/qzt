@@ -8,6 +8,8 @@ This document describes the public on-disk layout of the QZI (`.qzi`) search sid
 
 QZI is a **derived, rebuildable, untrusted** index over a QZT (`.qzt`) Core container. It is not part of the Core container format. For Core container semantics, see [QZT v0.1 Core Spec](QZT_v0.1_Core_Spec.md) Section 30.
 
+The separate [disk QZI preview](disk-qzi.md) uses `QZIDSK01` and is outside this v1/v2 specification.
+
 ```text
 .qzt = cold, immutable, verifiable evidence container
 .qzi = hot, rebuildable search index bound to one source container
