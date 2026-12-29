@@ -205,7 +205,10 @@ production use の前に残っている既知の制限は以下です。
   grep-compatibleではありません。
 - **Normalized search は未実装**: `SearchIndexSource::NormalizedUtf8`
   (Unicode normalization、case folding、width folding) はまだ実装されていません。
-- **Sidecar のサイズ**: 現行 writer は compact な QZI v2 layout を出力します。
+- **大規模索引向けのRust API**　pre.9以降の開発版では、[ディスク版QZI](docs/disk-qzi.md)
+  を構築し、本文を展開せずにトライグラムのPosting Listと未検証の候補バイト範囲を
+  取得できます。CLIとは別の索引形式を使用します。
+- **Sidecar のサイズ**: 現行 CLI の writer は compact な QZI v2 layout を出力します。
   既存の QZI v1 sidecar も読み込めますが、v2 の容量削減を得るには再構築が必要です。
   release gate では再現可能な 10 MB high-cardinality log corpus に対し token / n-gram
   sidecar を原文の 1.7 倍以下に保ちます。語彙や行形状が異なるデータでは結果も変わります。

@@ -36,6 +36,12 @@ build functions retain their signatures and defaults. Multiline n-gram
 literals can now produce verified hits. Consumers should check the report
 status fields even when there are no hits.
 
+Development builds after pre.9 add the [disk QZI preview](disk-qzi.md).
+Use `build_disk_qzi` and `DiskQzi` for fixed-block Unicode trigrams.
+`UnverifiedPostings` and `UnverifiedRange` carry candidates only.
+`visit_matches` verifies individual hits against the original. The disk
+format is experimental and rebuildable. Existing QZI v1/v2 APIs are unchanged.
+
 Search callers should use `SearchOptions { field, ..SearchOptions::default() }`.
 Issue #292 adds fields to public `VerifyReport`: `compressed_checksum_chunks`,
 `decoded_chunks`, `original_checksum_verified`, `container_checksum_status`,

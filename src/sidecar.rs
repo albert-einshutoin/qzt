@@ -962,9 +962,9 @@ impl<R: ReadAt> QziFileSidecar<R> {
 }
 
 #[cfg(unix)]
-type SidecarFile = File;
+pub(crate) type SidecarFile = File;
 #[cfg(windows)]
-type SidecarFile = Mutex<File>;
+pub(crate) type SidecarFile = Mutex<File>;
 
 #[cfg(any(unix, windows))]
 impl QziFileSidecar<SidecarFile> {

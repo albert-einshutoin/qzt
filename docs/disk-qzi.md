@@ -1,0 +1,163 @@
+# Disk QZI for large UTF-8 sources
+
+This Rust preview after pre.9 indexes case-sensitive, overlapping Unicode
+trigrams across lines and QZT chunks. Use it when a complete in-memory
+dictionary and posting map would exceed the grouped builder's budget. Keep
+the QZT as the source of truth. Protect the index and scratch directory like
+the original text because trigrams and their locations reveal content.
+
+```rust
+use qzt::{DiskQzi, QztFileReader, build_disk_qzi};
+
+fn search() -> Result<(), Box<dyn std::error::Error>> {
+    let reader = QztFileReader::open_path("archive.qzt")?;
+    // Build once in a trusted directory. The destination must be new.
+    let path = "archive.disk.qzi";
+    let stats = build_disk_qzi(&reader, path)?;
+    let index = DiskQzi::open_path(path, &reader)?;
+
+    let postings = index.postings("arc")?;
+    let candidates = index.candidates("archive")?;
+    println!("{} terms, {} start blocks, {} unverified windows",
+             stats.terms, postings.block_ids.len(), candidates.len());
+
+    let decoded = index.visit_matches(&reader, "archive", 256 << 20, |hit| {
+        println!("verified at byte {}", hit.logical_offset);
+    })?;
+    println!("{} original bytes decoded", decoded);
+    Ok(())
+}
+```
+
+## Lookup contract
+
+- Open an existing index with `open_path` or `open_read_at(source, len, &reader)`.
+  Opening binds the original length, container ID and footer digest to cached
+  QZT metadata. The index retains only its own reader and directory. Opening
+  the QZT itself reads metadata separately.
+- `postings` takes exactly three Unicode scalars. `UnverifiedPostings.block_ids`
+  gives sorted, unique, zero-based 65,536-byte blocks containing trigram
+  starts. There is no normalization or case folding.
+- `candidates` accepts at least three scalars and at most 256 UTF-8 bytes.
+  Each `UnverifiedRange` begins at the logical byte offset of a possible
+  start block. Read `byte_length` bytes from there, including up to query
+  length minus one extra bytes, clipped at EOF. Adjacent windows can overlap.
+  A window may start or end inside a UTF-8 scalar. Handle it as bytes.
+- The first trigram owns the start. Each other distinct trigram must occur
+  in that block or, for a start in the final 256 bytes, in the first 256
+  bytes of the next block. A query fits within two blocks. The flags record
+  possible edge starts, so this test preserves cross-boundary matches while
+  allowing false positives from different occurrences or ordering.
+- Both lookups use index reads only. An absent key yields an empty list.
+  Invalid queries, exhausted budgets and failed integrity checks return
+  errors. There is no scan on error or short query.
+- `visit_matches` rechecks the binding and candidates, decodes intersecting
+  chunks with the reader's cache and integrity checks, and reports overlapping
+  literal `SearchHit`s in byte order, once per start. The chunk span covers
+  the window. Only these hits have `verified_original_bytes` provenance.
+  Budget in physically decoded original bytes, including repeated decodes.
+  Discard partial callback output on error. A valid digest does not establish
+  provenance or completeness. An untrusted producer can omit true matches.
+  Rebuild from a trusted QZT if completeness matters.
+
+## Storage and limits
+
+`QZIDSK01` is a separate rebuildable format. The CLI and grouped builders
+continue to use [QZI v1/v2](QZI_v0.1_Sidecar_Spec.md). The readers reject
+each other's formats. Choose the API explicitly and rebuild from the QZT
+to switch. No change to the QZT container is needed.
+
+Construction decodes one chunk at a time and checks the original digest.
+It deduplicates one logical block at a time, spills 12-byte records to 128
+temporary files, checks each partition digest and sorts one partition at a
+time. Allow 129 open files per concurrent build plus the reader and process
+overhead. Allow space beside the output for both scratch and final files.
+Publication uses a synced temporary file and refuses to overwrite a path.
+
+| Resource | Inclusive limit |
+|---|---:|
+| Original bytes | 64 GiB |
+| Total partition data | 8 GiB |
+| Records per partition | 8,388,608 (96 MiB) |
+| Encoded bucket | 4 MiB |
+| Bucket bytes read per query | 128 MiB |
+| Posting IDs decoded per query | 10,000,000 |
+
+Skew and vocabulary can exhaust these limits before the source limit.
+Memory also includes reader metadata, chunk buffers, scratch buffers and the
+requested lists or windows. These limits do not cap process RSS.
+
+The fixed 655,456-byte prefix contains the eight-byte magic, original size
+(u64 LE), 16-byte container ID, 32-byte footer digest, 16,384 directory
+entries (exclusive absolute end as u64 LE and BLAKE3 of the bucket) and
+BLAKE3 of the preceding prefix bytes. Each key packs three 21-bit scalars
+in order, then multiplies by `0x9e3779b97f4a7c15` modulo 2^64. The top 14
+bits select a bucket. A lookup checks its digest and walks sorted key
+headers, decoding only the requested list. Each header is the u64 BE key
+and u32 LE list length in bytes. Lists use unsigned delta varints starting
+from zero over `(block_id << 2) | flags`. Bits 0 and 1 mark starts within
+the first and last 256 bytes of the block respectively.
+
+## English Wikipedia measurement
+
+One local run on macOS 27.0 arm64, Rust 1.96.0, release profile. The supplied
+396,150,931-byte QZT contains 1,181,167,547 original bytes in 282 chunks.
+
+- QZT BLAKE3 `22ca3e0f1096c89693300dd8be9c3a7653331ee859a445d7b000fc70b6dadbf1`
+- Original SHA-256 `a945452eb8dc4b9b0f31ebdb36786f25eb1373fd8f1f3b7cde0089c511c8309b`
+
+On this input the pre.9 grouped builder with `--index ngram --ngram 3
+--block-bytes 64KiB` requested key 262,145 against the 262,144 default.
+Disk QZI built 1,085,450 terms and 164,964,722 postings in 24.954 s,
+using 1,979,576,664 scratch bytes. The index occupied 194,213,826 bytes
+(16.44% of the original). The build decoded 282 chunks. Peak RSS was
+104,595,456 bytes for the build process and 20,643,840 bytes for the
+query process including input hashing and verification. Index open took
+358 µs and read 655,456 bytes in two calls.
+
+All times below are warm median / nearest-rank p95 in **microseconds**.
+Posting lookup uses the first trigram. Index I/O counts requested bytes
+per call to each API via `ReadAt`, excluding open. Verification includes
+candidate lookup, with the same index I/O as candidates.
+
+| Probe | Posting µs | Posting B | Candidate µs | Candidate B (reads) | Windows | Verified µs | Chunks decoded | Hits |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Common | 60 / 63 | 35,317 | 86 / 87 | 35,317 (1) | 18,023 | 4,926,144 / 5,646,348 | 282 | 7,435,171 |
+| Rare | 37 / 37 | 25,723 | 2,076 / 2,380 | 1,216,228 (46) | 1 | 7,400 / 8,066 | 1 | 1 |
+| Absent | 6 / 6 | 9,926 | 6 / 6 | 9,926 (1) | 0 | 6 / 6 | 0 | 0 |
+| Block boundary | 54 / 56 | 23,665 | 1,338 / 1,451 | 452,747 (18) | 2,747 | 1,685,593 / 3,122,680 | 282 | 1 |
+| Chunk boundary | 23 / 23 | 21,747 | 794 / 822 | 489,627 (20) | 1 | 10,725 / 10,918 | 2 | 1 |
+| Across LF | 52 / 54 | 20,382 | 684 / 708 | 342,220 (16) | 70 | 293,472 / 300,568 | 57 | 1 |
+
+Index open and both lookup APIs made **zero QZT reads and zero chunk
+decodes**. The independent scan found 7,435,175 hits. Every start appeared
+in its first trigram list, every complete match fit a candidate window and
+every verified offset agreed in order. The common and block-boundary probes
+still required all 282 chunks for verification. Selectivity, cache state,
+hardware and corpus shape affect the results.
+
+### Reproduce from a checkout
+
+Use the exact read-only input above, macOS `/usr/bin/time -l`, Python 3.12+
+and a fresh report path. Set `QZT` to the input and `RESULTS` to an existing
+results directory under a trusted writable run directory. Allow at least
+3 GB free there. The driver deletes its temporary index and match offsets.
+The JSON contains measurements, hashes and labels only.
+
+```sh
+cargo build --release --locked --features internal-testing --bin qzt --example disk_qzi
+python3 -B scripts/bench-disk-qzi.py "$QZT" "$RESULTS/wikipedia-edge.json"
+```
+
+The driver checks the QZT digest before each process opens the reader.
+It hashes a separate streaming `qzt export` and uses Python `bytes.find`
+with overlapping starts and a 255-byte carry between 8 MiB buffers. It
+samples UTF-8 around byte 123,456, block edge 65,536, chunk edge 4,193,413
+and the first LF from byte 1,000, plus a common trigram and an absent literal.
+It compares all offsets on the untimed verification pass. The single-thread
+driver rejects any QZT read in the index-only phase and counts calls at
+the chunk decoder. After one untimed pass per operation it measures 31
+posting and candidate calls each and 21 verification calls with a counting
+callback. Build time excludes opening and input hashing. RSS excludes
+the independent scanner. No cache eviction or physical device tracing was
+performed.

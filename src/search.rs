@@ -1528,7 +1528,7 @@ fn emit_line_granule(
 
 /// Chunk-id span `[chunk_start, chunk_end)` covering a non-empty logical
 /// range, found with two binary searches over the contiguous chunk table.
-fn chunk_span_for_range(entries: &[ChunkEntry], start: u64, end: u64) -> Result<(u64, u64)> {
+pub(crate) fn chunk_span_for_range(entries: &[ChunkEntry], start: u64, end: u64) -> Result<(u64, u64)> {
     let first_index = chunk_index_for_logical_offset(entries, start)?;
     let last_index = chunk_index_for_logical_offset(entries, end.saturating_sub(1))?;
     let first = entries
@@ -2420,7 +2420,7 @@ mod serialized_metrics_tests {
 }
 
 #[allow(clippy::cast_possible_truncation)] // value ranges guaranteed by the loop invariants
-fn write_varuint(mut value: u64, output: &mut Vec<u8>) {
+pub(crate) fn write_varuint(mut value: u64, output: &mut Vec<u8>) {
     while value >= 0x80 {
         output.push((value as u8 & 0x7f) | 0x80);
         value >>= 7;

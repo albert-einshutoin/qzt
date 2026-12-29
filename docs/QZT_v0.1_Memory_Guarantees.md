@@ -65,6 +65,10 @@ sync; CLI output uses a separate atomic replacement and durability procedure.
 
 ## Search and index-build budgets
 
+These tables cover transient search and QZI v1/v2. The separate Rust
+[disk QZI preview](disk-qzi.md#storage-and-limits) has its own partition,
+bucket and query limits.
+
 The defaults bound a typical interactive query while preserving the existing
 256 MiB logical verification limit and QZI's 128 MiB posting-byte/10-million-ID
 guardrails. They limit the named work, **not** peak process RSS: dictionary and

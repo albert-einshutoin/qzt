@@ -215,7 +215,10 @@ Known limitations before production use:
   substring or CJK-style search. This is not grep-compatible.
 - **Normalized search not implemented**: `SearchIndexSource::NormalizedUtf8`
   (Unicode normalization, case folding, width folding) is not yet implemented.
-- **Sidecar size**: current writers emit the compact QZI v2 layout. Existing
+- **Large indexes in Rust**. The [disk QZI preview](docs/disk-qzi.md) after
+  pre.9 spills postings to disk and reads unverified trigram lists and byte
+  windows without decoding the original. It uses a separate file format.
+- **Sidecar size**: current CLI writers emit the compact QZI v2 layout. Existing
   QZI v1 sidecars remain readable, but must be rebuilt to receive the v2 space
   reduction. The release gate keeps token and n-gram sidecars at or below 1.7x
   source size on the reproducible 10 MB high-cardinality log corpus; results on

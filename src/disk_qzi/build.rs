@@ -1,0 +1,238 @@
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::Path;
+
+use super::{
+    BLOCK, BUCKETS, DIRECTORY, EARLY, LATE, MAX_BUCKET, MAX_QUERY, MAX_SOURCE, PREFIX, identity,
+    key,
+};
+use crate::error::{SearchResult, check_limit};
+use crate::primitives::usize_to_u64;
+use crate::search::write_varuint;
+use crate::{Checksum, QztError, QztFileReader, ReadAt, SearchError};
+
+// The first seven bits route to scratch files. Only one partition is sorted
+// in memory. Cap skew separately so an adversarial distribution cannot grow it.
+const SHARDS: usize = 128;
+const PER_SHARD: usize = BUCKETS / SHARDS;
+const MAX_RECORDS: usize = 8 * 1024 * 1024;
+const MAX_SCRATCH: u64 = 8 << 30;
+type Record = [u8; 12];
+
+/// Completed disk QZI build, counting unique (trigram, block) postings.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DiskQziStats {
+    /// Number of distinct trigrams.
+    pub terms: u64,
+    /// Total number of posting IDs.
+    pub postings: u64,
+    /// Final sidecar length in bytes.
+    pub index_bytes: u64,
+    /// Total spill bytes, excluding the final sidecar and filesystem overhead.
+    pub scratch_bytes: u64,
+}
+
+// Result::map_err passes the owned I/O error.
+#[allow(clippy::needless_pass_by_value)]
+fn io(error: std::io::Error) -> SearchError {
+    SearchError::Sidecar(QztError::Io(error.kind()))
+}
+
+struct Shard {
+    out: BufWriter<File>,
+    count: usize,
+    digest: blake3::Hasher,
+}
+
+impl Shard {
+    fn new(parent: &Path) -> SearchResult<Self> {
+        Ok(Self {
+            out: BufWriter::with_capacity(64 * 1024, tempfile::tempfile_in(parent).map_err(io)?),
+            count: 0,
+            digest: blake3::Hasher::new(),
+        })
+    }
+
+    fn sorted(mut self) -> SearchResult<Vec<Record>> {
+        self.out.flush().map_err(io)?;
+        let file = self.out.get_mut();
+        file.rewind().map_err(io)?;
+        let mut records = vec![[0; 12]; self.count];
+        file.read_exact(records.as_flattened_mut()).map_err(io)?;
+        if blake3::hash(records.as_flattened()) != self.digest.finalize() {
+            return Err(SearchError::Sidecar(QztError::ContainerCorrupt));
+        }
+        records.sort_unstable();
+        Ok(records)
+    }
+}
+
+fn spill(
+    keys: &mut Vec<u64>,
+    edges: &mut HashMap<u64, u32>,
+    block: u32,
+    shards: &mut [Shard],
+    stats: &mut DiskQziStats,
+) -> SearchResult<()> {
+    keys.sort_unstable();
+    keys.dedup();
+    stats.postings += usize_to_u64(keys.len())?;
+    stats.scratch_bytes = stats.postings * 12;
+    check_limit(
+        "index_build",
+        "scratch_bytes",
+        MAX_SCRATCH,
+        stats.scratch_bytes,
+    )?;
+    for k in keys.drain(..) {
+        let mut record = [0; 12];
+        record[..8].copy_from_slice(&k.to_be_bytes());
+        let posting = (block << 2) | edges.get(&k).copied().unwrap_or(0);
+        record[8..].copy_from_slice(&posting.to_be_bytes());
+        let shard = &mut shards[usize::from(record[0] >> 1)];
+        shard.count += 1;
+        check_limit(
+            "index_build",
+            "shard_records",
+            usize_to_u64(MAX_RECORDS)?,
+            usize_to_u64(shard.count)?,
+        )?;
+        shard.out.write_all(&record).map_err(io)?;
+        shard.digest.update(&record);
+    }
+    edges.clear();
+    Ok(())
+}
+
+fn partition<R: ReadAt>(
+    reader: &QztFileReader<R>,
+    shards: &mut [Shard],
+    stats: &mut DiskQziStats,
+) -> SearchResult<()> {
+    let mut digest = blake3::Hasher::new();
+    let mut keys = Vec::new();
+    let mut edges = HashMap::new();
+    // Carry two scalars across both chunk and block boundaries. Attribute
+    // each trigram to its first byte, even when the third scalar is elsewhere.
+    let mut previous = [(0_u64, '\0'); 2];
+    let mut seen = 0;
+    let mut block = 0_u32;
+    for entry in &reader.skeleton_details().chunk_entries {
+        let bytes = reader.decode_entry(entry)?;
+        digest.update(&bytes);
+        let text = std::str::from_utf8(&bytes).map_err(|_| QztError::InvalidUtf8)?;
+        for (i, c) in text.char_indices() {
+            let [(start, a), (_, b)] = previous;
+            previous = [previous[1], (entry.logical_offset + usize_to_u64(i)?, c)];
+            if seen < 2 {
+                seen += 1;
+                continue;
+            }
+            if start / BLOCK != u64::from(block) {
+                spill(&mut keys, &mut edges, block, shards, stats)?;
+                block =
+                    u32::try_from(start / BLOCK).map_err(|_| QztError::ResourceLimitExceeded)?;
+            }
+            let k = key(a, b, c);
+            keys.push(k);
+            // Only starts this close to the edge can participate in a
+            // cross-block query. Interior starts need no separate metadata.
+            let offset = start % BLOCK;
+            if offset < MAX_QUERY {
+                *edges.entry(k).or_default() |= EARLY;
+            } else if offset >= BLOCK - MAX_QUERY {
+                *edges.entry(k).or_default() |= LATE;
+            }
+        }
+    }
+    if Checksum::from_hasher(&digest) != reader.skeleton_details().metadata.original_checksum {
+        return Err(QztError::UncompressedChunkChecksumMismatch.into());
+    }
+    spill(&mut keys, &mut edges, block, shards, stats)
+}
+
+fn encode(records: &[Record], page: &mut Vec<u8>, stats: &mut DiskQziStats) -> SearchResult<()> {
+    page.clear();
+    for list in records.chunk_by(|a, b| a[..8] == b[..8]) {
+        stats.terms += 1;
+        page.extend_from_slice(&list[0][..8]);
+        let size_at = page.len();
+        page.extend_from_slice(&[0; 4]);
+        let mut prior = 0;
+        for record in list {
+            let id = u64::from(u32::from_be_bytes([
+                record[8], record[9], record[10], record[11],
+            ]));
+            write_varuint(id - prior, page);
+            prior = id;
+            if page.len() > MAX_BUCKET {
+                return Err(QztError::ResourceLimitExceeded.into());
+            }
+        }
+        let size =
+            u32::try_from(page.len() - size_at - 4).map_err(|_| QztError::ResourceLimitExceeded)?;
+        page[size_at..size_at + 4].copy_from_slice(&size.to_le_bytes());
+    }
+    Ok(())
+}
+
+/// Builds a Unicode trigram disk QZI next to the requested destination.
+/// Requires a trusted writable directory. Never replaces an existing path.
+/// Uses 128 temporary partitions and a separate file for atomic publication.
+///
+/// # Errors
+///
+/// Fails on source integrity/UTF-8 errors, I/O errors, or budget exhaustion
+/// (64 GiB source, 8 GiB spill, 8 Mi records per partition, 4 MiB per bucket).
+/// No partial index is published on build failure.
+pub fn build_disk_qzi<R: ReadAt>(
+    reader: &QztFileReader<R>,
+    path: impl AsRef<Path>,
+) -> std::result::Result<DiskQziStats, SearchError> {
+    let path = path.as_ref();
+    if path.try_exists().map_err(io)? {
+        return Err(io(std::io::ErrorKind::AlreadyExists.into()));
+    }
+    check_limit(
+        "index_build",
+        "source_bytes",
+        MAX_SOURCE,
+        reader.info().original_size,
+    )?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut out = tempfile::NamedTempFile::new_in(parent).map_err(io)?;
+    let mut shards = (0..SHARDS)
+        .map(|_| Shard::new(parent))
+        .collect::<SearchResult<Vec<_>>>()?;
+    let mut stats = DiskQziStats::default();
+    partition(reader, &mut shards, &mut stats)?;
+    let mut header = identity(reader)?;
+    stats.index_bytes = usize_to_u64(PREFIX)?;
+    out.seek(SeekFrom::Start(stats.index_bytes)).map_err(io)?;
+    let mut page = Vec::new();
+    for (i, shard) in shards.into_iter().enumerate() {
+        let sorted = shard.sorted()?;
+        let mut rest = sorted.as_slice();
+        for bucket in i * PER_SHARD..(i + 1) * PER_SHARD {
+            let n = rest.partition_point(|r| super::bucket(r[0], r[1]) == bucket);
+            encode(&rest[..n], &mut page, &mut stats)?;
+            rest = &rest[n..];
+            out.write_all(&page).map_err(io)?;
+            stats.index_bytes += usize_to_u64(page.len())?;
+            header.extend_from_slice(&stats.index_bytes.to_le_bytes());
+            header.extend_from_slice(blake3::hash(&page).as_bytes());
+        }
+    }
+    debug_assert_eq!(header.len(), DIRECTORY);
+    let digest = blake3::hash(&header);
+    out.rewind().map_err(io)?;
+    out.write_all(&header).map_err(io)?;
+    out.write_all(digest.as_bytes()).map_err(io)?;
+    out.as_file().sync_all().map_err(io)?;
+    out.persist_noclobber(path).map_err(|e| io(e.error))?;
+    Ok(stats)
+}
