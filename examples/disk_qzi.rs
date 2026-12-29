@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -40,11 +40,10 @@ impl Io {
 }
 
 fn main() -> Result<()> {
-    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let [mode, source, index, expected, work] = args.as_slice() else {
-        return Err("use bench-disk-qzi.py".into());
-    };
-    let expected = expected.to_str().ok_or("invalid QZT digest argument")?;
+    // The Python driver sends one request, keeping paths and probes out of argv.
+    let (mode, source, work, expected, queries): (String, PathBuf, PathBuf, String, Vec<String>) =
+        serde_json::from_reader(io::stdin().lock())?;
+    let index = work.join("disk.qzi");
     let mut file = File::open(source)?;
     let len = file.metadata()?.len();
     let mut hash = blake3::Hasher::new();
@@ -74,10 +73,9 @@ fn main() -> Result<()> {
         assert_eq!(take_chunk_decodes(), 0);
         let opening =
             json!({"open_us":start.elapsed().as_micros(),"open_io":io.take(),"qzt_io":body.take()});
-        let queries: Vec<String> = serde_json::from_reader(io::stdin().lock())?;
         let mut reports = Vec::new();
         for (i, q) in queries.iter().enumerate() {
-            let path = Path::new(work).join(i.to_string());
+            let path = work.join(i.to_string());
             reports.push(probe(&disk, &reader, &body, &io, q, &path)?);
         }
         println!(

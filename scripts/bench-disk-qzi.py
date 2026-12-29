@@ -57,9 +57,9 @@ def oracle(stream, boundary, work):
 
 
 def measure(mode, source, work, queries=None):
-    command = ["/usr/bin/time", "-l", "target/release/examples/disk_qzi",
-               mode, source, work / "disk.qzi", QZT, work]
-    run = subprocess.run(command, input=json.dumps(queries), capture_output=True, text=True)
+    command = ["/usr/bin/time", "-l", "target/release/examples/disk_qzi"]
+    request = [mode, str(source), str(work), QZT, queries or []]
+    run = subprocess.run(command, input=json.dumps(request), capture_output=True, text=True)
     if run.returncode:
         raise RuntimeError(run.stderr)
     result = json.loads(run.stdout)
