@@ -57,7 +57,10 @@ fn boundary_postings_and_windows_need_no_source_io() {
         ranges[1].logical_offset + ranges[1].byte_length,
         text.len() as u64
     );
-    assert!(index.candidates("absent").unwrap().is_empty());
+    assert_eq!(
+        index.candidates("absent").unwrap(),
+        [] as [qzt::UnverifiedRange; 0]
+    );
     assert!(index.postings("ab").is_err());
     assert!(index.postings("abcd").is_err());
     assert!(index.candidates("xy").is_err());
@@ -207,7 +210,7 @@ fn empty_source_and_failure_cleanup() {
     let stats = build_serially(&empty, &path).unwrap();
     assert_eq!(stats.postings, 0);
     let index = DiskQzi::open_path(&path, &empty).unwrap();
-    assert!(index.postings("abc").unwrap().block_ids.is_empty());
+    assert_eq!(index.postings("abc").unwrap().block_ids, [] as [u64; 0]);
     assert_eq!(
         index.visit_matches(&empty, "abc", 0, |_| panic!()).unwrap(),
         0

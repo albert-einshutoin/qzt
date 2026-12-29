@@ -40,10 +40,11 @@ impl Io {
 }
 
 fn main() -> Result<()> {
-    let args = std::env::args().collect::<Vec<_>>();
-    let [_, mode, source, index, expected, work] = args.as_slice() else {
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let [mode, source, index, expected, work] = args.as_slice() else {
         return Err("use bench-disk-qzi.py".into());
     };
+    let expected = expected.to_str().ok_or("invalid QZT digest argument")?;
     let mut file = File::open(source)?;
     let len = file.metadata()?.len();
     let mut hash = blake3::Hasher::new();
