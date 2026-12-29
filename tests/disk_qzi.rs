@@ -28,7 +28,8 @@ fn boundary_postings_and_windows_need_no_source_io() {
     let mut text = "a".repeat(65535);
     text.push_str("😀水\nxyz");
     text.push_str(&"b".repeat(65536));
-    text.push_str("😀水\nxyzaaaaa");
+    // These two scalars share three leading bytes. Only one is a match.
+    text.push_str("😁水\nxyz😀水\nxyzaaaaa");
     let raw = pack_bytes(text.as_bytes(), writer_options(8192, 8192)).unwrap();
     let body = CountingReadAt::new(raw);
     let reader = QztFileReader::open_read_at(body.clone(), body.bytes.len() as u64).unwrap();
@@ -77,6 +78,7 @@ fn boundary_postings_and_windows_need_no_source_io() {
     for q in [
         "aaaa",
         "😀水\nxyz",
+        "😁水\nxyz",
         "水\nxyz",
         "bbb",
         "\nxy",

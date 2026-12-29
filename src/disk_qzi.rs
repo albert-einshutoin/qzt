@@ -296,6 +296,7 @@ impl<R: ReadAt> DiskQzi<R> {
         check_binding(&self.directory, reader)?;
         let mut cache = ChunkDecodeCache::new();
         let entries = &reader.skeleton_details().chunk_entries;
+        let needle = query.as_bytes();
         for range in self.candidates(query)? {
             let start = range.logical_offset;
             let (first, end) = chunk_span_for_range(entries, start, start + range.byte_length)?;
@@ -308,8 +309,11 @@ impl<R: ReadAt> DiskQzi<R> {
             let bytes = reader.read_range_cached(start, range.byte_length, &mut cache)?;
             // Each window contains exactly enough lookahead for the final
             // owned start, so the overlapping suffix cannot yield duplicates.
-            for (i, span) in bytes.windows(query.len()).enumerate() {
-                if span == query.as_bytes() {
+            for (i, span) in bytes.windows(needle.len()).enumerate() {
+                // Three scalars guarantee at least three bytes. A fixed-width
+                // prefix check avoids a variable-length comparison at every
+                // offset, even when byte three falls inside a UTF-8 scalar.
+                if span[..3] == needle[..3] && span[3..] == needle[3..] {
                     visit(SearchHit {
                         logical_offset: start + usize_to_u64(i)?,
                         byte_length: usize_to_u64(query.len())?,
