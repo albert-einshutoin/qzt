@@ -2,10 +2,10 @@
 
 [日本語](public-workflow.ja.md)
 
-Use the **v0.1.0-pre.9** assets from the
-[release page](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9).
+Use the **v0.1.0-pre.10** assets from the
+[release page](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.10).
 No source checkout or Rust build is needed. The
-[previous verification record](../releases/v0.1.0-pre.8-published.md) covers pre.8.
+[pre.8 verification record](../releases/v0.1.0-pre.8-published.md) covers pre.8.
 
 ## Select and install
 
@@ -68,7 +68,7 @@ tiny fixture, not a recommended comparison for large inputs.
 
 ## Full context workflow
 
-Use the exact pre.9 binary installed above. Context is mandatory.
+Use the exact pre.10 binary installed above. Context is mandatory.
 
 POSIX requires `jq` and Python 3 in addition to the tools above. Start with the
 verified context-enabled `QZT_BIN` and run:

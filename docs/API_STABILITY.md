@@ -36,7 +36,7 @@ build functions retain their signatures and defaults. Multiline n-gram
 literals can now produce verified hits. Consumers should check the report
 status fields even when there are no hits.
 
-Development builds after pre.9 add the [disk QZI preview](disk-qzi.md).
+Version 0.1.0-pre.10 adds the [disk QZI preview](disk-qzi.md).
 Use `build_disk_qzi` and `DiskQzi` for fixed-block Unicode trigrams.
 `UnverifiedPostings` and `UnverifiedRange` carry candidates only.
 `visit_matches` verifies individual hits against the original. The disk

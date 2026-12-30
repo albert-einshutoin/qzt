@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.1.0-pre.10 - 2026-12-30
+
+GitHub technical preview for macOS, Linux and Windows.
+
+- Build a disk-backed Unicode trigram index with `build_disk_qzi` in Rust.
+  `DiskQzi::postings` and `candidates` return unverified block IDs and logical
+  byte windows without reading or decoding QZT body chunks. Use
+  `visit_matches` to verify individual hits against the original (#380).
+- Speed up literal verification by comparing a three-byte prefix before
+  the remaining bytes. Matching still includes overlapping occurrences
+  and complete UTF-8 literals across block and chunk boundaries (#381).
+- Make Windows builds reproducible with deterministic PE and ZIP metadata
+  and byte-for-byte comparisons across two clean builds (#379).
+
+The new `QZIDSK01` Rust preview uses a separate, rebuildable format.
+The CLI continues to use QZI v1/v2. Existing archives need no conversion.
+See the [disk QZI guide](https://github.com/albert-einshutoin/qzt/blob/v0.1.0-pre.10/docs/disk-qzi.md)
+for usage, limits and the trust model. No crates.io publication.
+
 ## 0.1.0-pre.9 - 2026-12-27
 
 Technical preview for macOS, Linux and Windows. QZT v0.1 and QZI v1/v2

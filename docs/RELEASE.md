@@ -1,13 +1,18 @@
 # QZT Release Checklist
 
-## Technical preview pre.9
+## Technical preview pre.10
 
-Follow the [pre.9 acceptance and publication steps](releases/v0.1.0-pre.9-candidate.md).
+Follow the [pre.10 acceptance and publication steps](releases/v0.1.0-pre.10-candidate.md).
 The tag identifies the exact merge commit accepted by the manual candidate run.
 The published verifier requires the same `product_sha` plus the Release run ID and attempt.
-The [release page](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9)
+The [release page](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.10)
 and [published verification runs](https://github.com/albert-einshutoin/qzt/actions/workflows/verify-published-release.yml)
 show publication and verification independently. Do not run the candidate again after tagging.
+
+## Earlier published preview: pre.9
+
+The [published verification](https://github.com/albert-einshutoin/qzt/actions/runs/52109897909) covered `v0.1.0-pre.9`
+(`632826411bc00aeccdbb906cd6221c874a27ebaf`).
 
 ## Earlier published preview: pre.8
 

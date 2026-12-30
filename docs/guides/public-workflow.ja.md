@@ -2,10 +2,10 @@
 
 [English](public-workflow.md)
 
-この手順は **v0.1.0-pre.9** の公開アーカイブを対象にしています。
-[配布ページ](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9)
+この手順は **v0.1.0-pre.10** の公開アーカイブを対象にしています。
+[配布ページ](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.10)
 の該当ファイルを使ってください。ソースの取得やRustビルドは不要です。
-[前版の検証記録](../releases/v0.1.0-pre.8-published.md)はpre.8の結果です。
+[pre.8の検証記録](../releases/v0.1.0-pre.8-published.md)はpre.8の結果です。
 
 ## artifactを選んで導入する
 
@@ -66,7 +66,7 @@ Deep verifyは`ok=true`、`original_checksum_verified=true`を返し、exportは
 
 ## contextを含む全workflow
 
-上で導入したpre.9の実行ファイルを使います。contextは必須です。
+上で導入したpre.10の実行ファイルを使います。contextは必須です。
 
 POSIXでは上記の道具に加えて`jq`とPython 3を使います。検証済みのcontext対応
 `QZT_BIN`から開始します。

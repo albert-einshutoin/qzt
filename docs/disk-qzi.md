@@ -1,6 +1,6 @@
 # Disk QZI for large UTF-8 sources
 
-This Rust preview after pre.9 indexes case-sensitive, overlapping Unicode
+The Rust API in pre.10 indexes case-sensitive, overlapping Unicode
 trigrams across lines and QZT chunks. Use it when a complete in-memory
 dictionary and posting map would exceed the grouped builder's budget. Keep
 the QZT as the source of truth. Protect the index and scratch directory like
@@ -100,6 +100,7 @@ the first and last 256 bytes of the block respectively.
 
 ## English Wikipedia measurement
 
+The following measurement predates the verification optimization in #381.
 One local run on macOS 27.0 arm64, Rust 1.96.0, release profile. The supplied
 396,150,931-byte QZT contains 1,181,167,547 original bytes in 282 chunks.
 

@@ -1,7 +1,7 @@
 # サーバーログを保全し、必要範囲だけ提示する
 
 **所要時間:** 15 minutes（約15分）  
-**前提:** [pre.9 CLI](../../README.ja.md#install--インストール)、Bash または Zsh、`jq`、
+**前提:** [pre.10 CLI](../../README.ja.md#install--インストール)、Bash または Zsh、`jq`、
 ハードリンクを作れるファイルシステム。Linux/systemdと`minisign`は任意です。
 `qzt-attestation-v1`の判定は[CLIリファレンス](../CLI.ja.md)を参照してください。
 
