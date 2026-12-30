@@ -14,9 +14,9 @@
 
 ## Install / インストール
 
-以下は [v0.1.0-pre.9](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9)
+以下は [v0.1.0-pre.10](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.10)
 の配布物用です。リンク先のバージョンと配布ファイルを確認してから実行してください。
-公開前は[検証済みpre.8の導入手順](https://github.com/albert-einshutoin/qzt/blob/b0fe6563d44978cb620aac7a4e9b42fd4aa9904f/README.ja.md#install--インストール)を参照してください。
+公開前は[検証済みpre.9の導入手順](https://github.com/albert-einshutoin/qzt/blob/632826411bc00aeccdbb906cd6221c874a27ebaf/README.ja.md#install--インストール)を参照してください。
 QZT v0.1はtechnical previewのままです。OSとarchitectureに合う
 archiveと対応する`.sha256`を取得し、checksum検証後に展開してください。
 Apple siliconの例です（Intel Macは`x86_64-apple-darwin`、Linux x64は
@@ -24,7 +24,7 @@ Apple siliconの例です（Intel Macは`x86_64-apple-darwin`、Linux x64は
 
 ```sh
 set -eu
-release=v0.1.0-pre.9
+release=v0.1.0-pre.10
 target=aarch64-apple-darwin
 archive="qzt-${target}.tar.xz"
 base="https://github.com/albert-einshutoin/qzt/releases/download/${release}"
@@ -39,10 +39,10 @@ fi
 test "${expected}" = "${actual}"
 tar -xJf "${archive}"
 QZT_BIN="$(pwd)/qzt-${target}/qzt"
-test "$("$QZT_BIN" --version)" = 'qzt 0.1.0-pre.9'
+test "$("$QZT_BIN" --version)" = 'qzt 0.1.0-pre.10'
 ```
 
-選択binaryは`qzt 0.1.0-pre.9`を返します。sidecarの真正性は、信頼する
+選択binaryは`qzt 0.1.0-pre.10`を返します。sidecarの真正性は、信頼する
 Releaseとrepositoryの経路で確認してください。以下のツアーでは展開binaryの
 絶対パスを`QZT_BIN`に設定します。
 
@@ -56,7 +56,7 @@ Windowsでは同じReleaseの`qzt-x86_64-pc-windows-msvc.zip`と対応する
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$release = "v0.1.0-pre.9"
+$release = "v0.1.0-pre.10"
 $installDir = Join-Path ([IO.Path]::GetTempPath()) ("qzt-install-" + [Guid]::NewGuid())
 New-Item -ItemType Directory $installDir | Out-Null
 Set-Location $installDir
@@ -73,18 +73,18 @@ if ($expected -ne $actual) { throw "SHA-256 checksum mismatch" }
 Expand-Archive $archive -DestinationPath extracted
 $QztBin = (Resolve-Path "extracted/qzt.exe").Path
 $version = & $QztBin --version
-if ($LASTEXITCODE -ne 0 -or $version -ne 'qzt 0.1.0-pre.9') { throw "Wrong binary version" }
+if ($LASTEXITCODE -ne 0 -or $version -ne 'qzt 0.1.0-pre.10') { throw "Wrong binary version" }
 ```
 
-選択versionの[shell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.9/qzt-installer.sh)と
-[PowerShell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.9/qzt-installer.ps1)も使えます。
+選択versionの[shell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.10/qzt-installer.sh)と
+[PowerShell installer](https://github.com/albert-einshutoin/qzt/releases/download/v0.1.0-pre.10/qzt-installer.ps1)も使えます。
 macOSで`sha256sum`がない場合、shell installer自身のSHA-256確認はskipされます。
 上のarchiveと別途取得したsidecarの手順を使うか、installer実行前に`sha256sum`を
 用意してください。
 Rust 1.87以降で**この選択版**をsource tagからbuildする場合:
 
 ```sh
-cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.9 --locked qzt
+cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.10 --locked qzt
 ```
 
 `cargo install qzt --version 0.1.0 --locked`はstable版がcrates.ioへ
@@ -96,7 +96,7 @@ cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.9 
 
 platformごとの前提条件とPowerShellのツアーは
 [公開workflow導入guide](docs/guides/public-workflow.ja.md)を参照してください。
-上でチェックサムを確認したpre.9の実行ファイルを使い、`QZT_BIN`に絶対パスを設定します。
+上でチェックサムを確認したpre.10の実行ファイルを使い、`QZT_BIN`に絶対パスを設定します。
 POSIX shell、`mktemp`、`cmp`を使い、独立した使い捨てdirectoryで実行します。
 
 ```sh
@@ -129,12 +129,12 @@ POSIX／native PowerShellの[全context workflow](docs/guides/public-workflow.ja
 選択binaryのhash・context byte・golden vector・結果契約を確認する
 [C4 smoke profile](docs/guides/public-workflow-smoke.md)を参照してください。
 [pre.5 smoke](docs/guides/examples/smoke-pre5-release-tour.sh)と
-[pre.5公開物検証](https://github.com/albert-einshutoin/qzt/issues/323)は履歴であり、pre.9の証拠ではありません。
+[pre.5公開物検証](https://github.com/albert-einshutoin/qzt/issues/323)は履歴であり、pre.10の証拠ではありません。
 
 ## CLIの版と形式
 
 [CLIリファレンス](docs/CLI.ja.md)と以下の運用guideは、
-`v0.1.0-pre.9` binaryを対象とします。QZT container形式`qzt-0.1`は
+`v0.1.0-pre.10` binaryを対象とします。QZT container形式`qzt-0.1`は
 CLIの配布versionとは別です。検索hitは原文byteに照合しますが、
 sidecarのcomplete宣言は網羅性を証明しません。capによる停止は検証済み部分結果、
 hard limitはエラーです。attestationと資源制限の自動化を切り替える前に
@@ -205,7 +205,7 @@ production use の前に残っている既知の制限は以下です。
   grep-compatibleではありません。
 - **Normalized search は未実装**: `SearchIndexSource::NormalizedUtf8`
   (Unicode normalization、case folding、width folding) はまだ実装されていません。
-- **大規模索引向けのRust API**　pre.9以降の開発版では、[ディスク版QZI](docs/disk-qzi.md)
+- **大規模索引向けのRust API**　pre.10では、[ディスク版QZI](docs/disk-qzi.md)
   を構築し、本文を展開せずにトライグラムのPosting Listと未検証の候補バイト範囲を
   取得できます。CLIとは別の索引形式を使用します。
 - **Sidecar のサイズ**: 現行 CLI の writer は compact な QZI v2 layout を出力します。
@@ -324,8 +324,8 @@ diff input.txt restored.txt
 
 ## CLIリファレンス
 
-この早見表と[CLIリファレンス](docs/CLI.ja.md)はpre.9の自動化契約を説明します。
-[変更点と検証手順](docs/releases/v0.1.0-pre.9-candidate.ja.md)には公開後の確認方法も含みます。
+この早見表と[CLIリファレンス](docs/CLI.ja.md)はpre.10の自動化契約を説明します。
+[変更点と検証手順](docs/releases/v0.1.0-pre.10-candidate.ja.md)には公開後の確認方法も含みます。
 QZT形式`v0.1`とCLIのバージョンは別です。
 
 ```sh
@@ -383,7 +383,7 @@ index の `n`（デフォルト 3）より
 短い単一行の n-gram query は index では回答できないため、確信を持った 0 件ではなく
 `incomplete_reason=query_shorter_than_ngram_n` と警告を出力します。
 
-**pre.9**では、改行を含む文字列を検索できます。複数の行を
+**pre.10**では、改行を含む文字列を検索できます。複数の行を
 まとめると索引を小さくでき、ファイルを一度開くだけで複数の検索語の前後を
 取得できます。[CLIの上限](docs/CLI.ja.md)と[ローカル計測](docs/benchmarks/grouped-search.md)を参照してください。
 
@@ -468,7 +468,7 @@ searchを使ってください。
 
 `memory` には Document Index が必要です。公開pre.8で `qzt pack --profile memory` に
 ファイルを渡すと、入力を読み込んだ後に終了コード **1** で失敗します。
-pre.9では入力を読む前に終了コード **2** で拒否します。
+pre.10では入力を読む前に終了コード **2** で拒否します。
 ファイル入力には `qzt pack-docs --profile memory`、
 Rustからは`WriterBuilder::new().profile("memory").document_index(index)`を使います。
 Document Indexが不要なら`core`など別のprofileを選んでください。
@@ -507,7 +507,7 @@ Document Indexが不要なら`core`など別のprofileを選んでください�
 [価値ロードマップ #47](https://github.com/albert-einshutoin/qzt/issues/47)と
 子Issue #33–#46、#31のpreview hardening対象10件、[FFI監査 #307](https://github.com/albert-einshutoin/qzt/issues/307)は
 完了しています。Coreはrelease candidate、QZI検索と製品全体はtechnical previewです。
-前版の[検証記録](docs/releases/v0.1.0-pre.8-published.md)が対象とする[v0.1.0-pre.8](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8)
+pre.8の[検証記録](docs/releases/v0.1.0-pre.8-published.md)が対象とする[v0.1.0-pre.8](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8)
 binaryの生成元は固定tag commit `858d5eeb097ce240a211ca498d88533c71a5b3f4`で、
 後続の文書・検証PRはbinaryを変更しません。現在の優先度と保留判断は
 [#31](https://github.com/albert-einshutoin/qzt/issues/31)、証拠は子Issue・PRに置きます。

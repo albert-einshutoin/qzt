@@ -23,12 +23,13 @@ spec.loader.exec_module(candidate)
 
 class VersionBoundaryTests(unittest.TestCase):
     def test_posting_limit_requires_the_selected_error_contract(self):
-        current = "v0.1.0-pre.9"
+        current = "v0.1.0-pre.10"
         old = "v0.1.0-pre.8"
         text = b"qzt search: a resource limit was exceeded"
         detail = {"error": "resource_limit_exceeded", "phase": "posting_read",
                   "limit": "max_posting_bytes", "configured": 0, "requested": 2}
         encoded = json.dumps(detail).encode()
+        candidate.check_posting_limit("v0.1.0-pre.9", b"", encoded)
         candidate.check_posting_limit(current, b"", encoded)
         candidate.check_posting_limit(old, b"", text)
         for tag, out, err in [(current, b"", text), (current, b"{}", encoded),

@@ -18,12 +18,14 @@ translations where available.
 - CLI reference: [English](CLI.md) / [日本語](CLI.ja.md)
 - Public artifact workflow and context-release boundary: [English](guides/public-workflow.md) / [日本語](guides/public-workflow.ja.md)
 - Explicit extracted-binary smoke: [guide](guides/public-workflow-smoke.md) / [macOS ARM64 development evidence](releases/raw/m1/c4-macos-arm64.json)
+- [Disk QZI for large sources (Rust)](disk-qzi.md)
 - Public API stability: [English](API_STABILITY.md)
 
 ## Release and validation evidence
 
-- [v0.1.0-pre.9 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9) and [verification steps](releases/v0.1.0-pre.9-candidate.md)
-- Previous [v0.1.0-pre.8 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8) and [published-asset verification on four native targets](releases/v0.1.0-pre.8-published.md)
+- [v0.1.0-pre.10 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.10) and [verification steps](releases/v0.1.0-pre.10-candidate.md)
+- Previous [v0.1.0-pre.9 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9) and [published verification run](https://github.com/albert-einshutoin/qzt/actions/runs/52109897909)
+- [v0.1.0-pre.8 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8) and [published-asset verification on four native targets](releases/v0.1.0-pre.8-published.md)
 - Historical [pre.6 external validation procedure](guides/external-validation.md) (pinned to pre.6)
 - Historical [v0.1.0-pre.5 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.5), [published-asset verification](https://github.com/albert-einshutoin/qzt/issues/323), and [durable raw evidence](releases/v0.1.0-pre.5-publication-evidence.json)
 - Published [v0.1.0-pre.3 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.3) and [published-asset verification](https://github.com/albert-einshutoin/qzt/issues/313)

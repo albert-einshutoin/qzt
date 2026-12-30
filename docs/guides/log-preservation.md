@@ -1,7 +1,7 @@
 # Preserve and selectively disclose server logs
 
 **Time:** 15 minutes  
-**Prerequisites:** [pre.9 CLI](../../README.md#install), Bash or Zsh,
+**Prerequisites:** [pre.10 CLI](../../README.md#install), Bash or Zsh,
 `jq`, and a filesystem that supports hard links. Linux/systemd and `minisign`
 are optional. For the `qzt-attestation-v1` checks below, see the
 [CLI reference](../CLI.md).
