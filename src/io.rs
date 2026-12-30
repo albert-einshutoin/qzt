@@ -155,15 +155,12 @@ mod shared_tests {
 #[cfg(all(test, windows))]
 mod tests {
     use super::ReadAt;
-    use std::fs::{OpenOptions, remove_file};
     use std::io::{Seek, SeekFrom, Write};
-    use std::path::PathBuf;
     use std::sync::Mutex;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn windows_positioned_read_preserves_cursor() {
-        let (path, source) = fixture();
+        let source = fixture();
 
         let mut bytes = [0_u8; 3];
         source
@@ -175,14 +172,11 @@ mod tests {
             5,
             "positioned reads must not change the observable file cursor"
         );
-
-        drop(source);
-        remove_file(path).expect("remove positioned-read fixture");
     }
 
     #[test]
     fn windows_positioned_read_reports_unexpected_eof() {
-        let (path, source) = fixture();
+        let source = fixture();
         let error = source
             .read_exact_at(4, &mut [0_u8; 3])
             .expect_err("exact read beyond EOF must fail");
@@ -192,30 +186,14 @@ mod tests {
             5,
             "failed positioned reads must restore the observable file cursor"
         );
-
-        drop(source);
-        remove_file(path).expect("remove positioned-read fixture");
     }
 
-    fn fixture() -> (PathBuf, Mutex<std::fs::File>) {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock after epoch")
-            .as_nanos();
-        let path = std::env::current_dir()
-            .expect("test working directory")
-            .join("target")
-            .join(format!("qzt-read-at-{}-{nonce}", std::process::id()));
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .read(true)
-            .write(true)
-            .open(&path)
-            .expect("create positioned-read fixture");
+    fn fixture() -> Mutex<std::fs::File> {
+        let mut file = tempfile::tempfile().expect("create positioned-read fixture");
         file.write_all(b"abcdef").expect("write fixture");
         // Keep the sentinel distinct from the successful read end (1 + 3 = 4)
         // so the cursor test fails if restoration is accidentally removed.
         file.seek(SeekFrom::Start(5)).expect("set sentinel cursor");
-        (path, Mutex::new(file))
+        Mutex::new(file)
     }
 }
