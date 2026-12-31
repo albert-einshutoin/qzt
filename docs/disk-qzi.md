@@ -1,6 +1,6 @@
 # Disk QZI for large UTF-8 sources
 
-The Rust API in pre.10 indexes case-sensitive, overlapping Unicode
+The Rust API in pre.11 indexes case-sensitive, overlapping Unicode
 trigrams across lines and QZT chunks. Use it when a complete in-memory
 dictionary and posting map would exceed the grouped builder's budget. Keep
 the QZT as the source of truth. Protect the index and scratch directory like
@@ -124,6 +124,10 @@ persistent rank/select table.
 
 ## Hybrid disk QZI measurement
 
+The layout comparison below measures #383 before the decoder optimizations
+in #384. See the [pre.11 notes](releases/v0.1.0-pre.11-candidate.md) for
+a separate comparison using the same hybrid index with both decoders.
+
 On the 1,181,167,547-byte English Wikipedia input identified below,
 the hybrid writer selected bitmaps
 for 7,524 of 1,085,450 trigrams. Those lists contained 94,604,783 of the
@@ -216,7 +220,7 @@ hardware and corpus shape affect the results.
 
 ### Reproduce from a checkout
 
-Use tag `v0.1.0-pre.10` for the delta-only control or the current source
+Use tag `v0.1.0-pre.10` for the delta-only control or `v0.1.0-pre.11`
 for the hybrid layout. The driver below measures each checkout separately.
 Use the exact read-only input above, macOS `/usr/bin/time -l`, Python 3.12+
 and a fresh report path. Set `QZT` to the input and `RESULTS` to an existing

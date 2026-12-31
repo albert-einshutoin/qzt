@@ -8,7 +8,7 @@ disposable input/output and the existing isolated binary environment.
 
 Published `v0.1.0-pre.5` has no context command. Keep using its existing
 `verify-published-release.py` and `smoke-pre5-release-tour.sh` for its published
-workflow. Use this profile for pre.10 and the context-enabled previews starting with pre.6.
+workflow. Use this profile for pre.11 and the context-enabled previews starting with pre.6.
 The [pre.8 verification record](../releases/v0.1.0-pre.8-published.md) is historical.
 A main build
 reporting a published version is not that published artifact: bind evidence to binary SHA-256 as well as
@@ -23,7 +23,7 @@ On the matching native host, run (replace every placeholder):
 python3 scripts/verify-public-workflow.py \
   --binary /absolute/path/to/extracted/qzt \
   --binary-sha256 EXPECTED_EXTRACTED_BINARY_SHA256 \
-  --expected-tag v0.1.0-pre.10 \
+  --expected-tag v0.1.0-pre.11 \
   --target aarch64-apple-darwin \
   --vectors-dir tests/vectors \
   --output /absolute/path/to/fresh-workflow-evidence.json
@@ -54,7 +54,7 @@ status before accepting a report. These small fixtures are workflow and
 format regression evidence, not a resource envelope, benchmark, comprehensive
 corruption test, or evidence of independent real-data adoption.
 
-For the pre.3 ↔ pre.10 QZT/QZI comparison,
+For the pre.3 ↔ pre.11 QZT/QZI comparison,
 use the existing compatibility runner with checksum-verified extracted
 binaries:
 
@@ -62,7 +62,7 @@ binaries:
 python3 scripts/verify-pre4-compatibility.py \
   --pre3-bin /absolute/path/to/published-pre3/qzt \
   --candidate-bin /absolute/path/to/context-enabled-main/qzt \
-  --candidate-tag v0.1.0-pre.10 \
+  --candidate-tag v0.1.0-pre.11 \
   --output /absolute/path/to/compatibility.json
 ```
 

@@ -1,9 +1,9 @@
-# qzt CLI リファレンス (pre.10・QZT形式v0.1)
+# qzt CLI リファレンス (pre.11・QZT形式v0.1)
 
-このページはcontextを含む `v0.1.0-pre.10` CLIと自動化向け契約を説明します。
+このページはcontextを含む `v0.1.0-pre.11` CLIと自動化向け契約を説明します。
 構築予算の `--max-build-*` はpre.7で公開されました。pre.6以前の公開binaryには
 存在しません。
-[pre.10の変更と検証手順](releases/v0.1.0-pre.10-candidate.ja.md)を参照してください。
+[pre.11の変更と検証手順](releases/v0.1.0-pre.11-candidate.ja.md)を参照してください。
 [固定version導入手順](../README.ja.md#install--インストール)を利用してください。
 `v0.1`はCLI配布versionではなくcontainer形式です。
 掲載例は[例の再現方法](#例の再現方法)のfixtureを使います。

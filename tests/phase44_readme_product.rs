@@ -6,7 +6,7 @@ fn readmes_lead_with_product_value_and_live_distribution() {
     for readme in [ENGLISH, JAPANESE] {
         for requirement in [
             "actions/workflows/ci.yml/badge.svg?branch=main",
-            "v0.1.0-pre.10",
+            "v0.1.0-pre.11",
             "qzt-installer.sh",
             "qzt pack-docs server-a.log server-b.log report.txt -o bundle.qzt",
             "qzt docs bundle.qzt --format json",
