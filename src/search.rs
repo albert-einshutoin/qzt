@@ -1287,30 +1287,51 @@ pub(crate) fn decode_delta_varint_u64_with_limit(
     let mut values = Vec::new();
     let mut previous = 0_u64;
     while cursor < bytes.len() {
-        if usize_to_u64(values.len())? >= max_values {
+        let remaining = max_values - usize_to_u64(values.len())?;
+        if remaining == 0 {
             return Err(QztError::ResourceLimitExceeded);
         }
-        let delta = read_varuint(bytes, &mut cursor)?;
-        let value = if values.is_empty() {
-            delta
-        } else {
-            previous
-                .checked_add(delta)
-                .ok_or(QztError::ContainerCorrupt)?
-        };
-        if !values.is_empty() && value <= previous {
-            return Err(QztError::ContainerCorrupt);
-        }
         if values.len() == values.capacity() {
-            let remaining = max_values.saturating_sub(usize_to_u64(values.len())?);
+            let reserve = u64_to_usize(remaining.min(4096))?.min(bytes.len() - cursor);
             values
-                .try_reserve(u64_to_usize(remaining.min(4096))?)
+                .try_reserve(reserve)
                 .map_err(|_| QztError::ResourceLimitExceeded)?;
         }
-        values.push(value);
-        previous = value;
+        // Only positive, complete one-byte deltas qualify. Close to either
+        // limit, decode in order to preserve the first error and allow a
+        // zero initial ID. Never grow the allocation implicitly in a batch.
+        if remaining >= 8 && previous <= u64::MAX - 8 * 127 && values.capacity() - values.len() >= 8 {
+            if let Some(ids) = small_deltas(&bytes[cursor..], previous) {
+                values.extend_from_slice(&ids);
+                previous = ids[7];
+                cursor += 8;
+                continue;
+            }
+        }
+        let delta = if bytes[cursor] < 128 {
+            cursor += 1;
+            u64::from(bytes[cursor - 1])
+        } else {
+            read_varuint(bytes, &mut cursor)?
+        };
+        if delta == 0 && !values.is_empty() {
+            return Err(QztError::ContainerCorrupt);
+        }
+        previous = previous.checked_add(delta).ok_or(QztError::ContainerCorrupt)?;
+        values.push(previous);
     }
     Ok(values)
+}
+
+fn small_deltas(bytes: &[u8], mut previous: u64) -> Option<[u64; 8]> {
+    let group = *bytes.first_chunk::<8>()?;
+    if group.iter().any(|&d| !(1..128).contains(&d)) {
+        return None;
+    }
+    Some(group.map(|delta| {
+        previous += u64::from(delta);
+        previous
+    }))
 }
 
 /// Granules, sorted term dictionary, and per-term posting lists.
@@ -2475,9 +2496,41 @@ pub(crate) struct TokenSpan {
 
 #[cfg(test)]
 mod varuint_tests {
-    use super::read_varuint;
+    use super::{decode_delta_varint_u64_with_limit as decode, read_varuint, write_varuint};
     use crate::error::QztError;
     use crate::varuint_contract::{assert_fixed_cases, assert_matches_oracle};
+
+    #[test]
+    fn delta_batches_preserve_limits_canonical_form_and_overflow() {
+        let mut data = vec![0];
+        data.extend([127; 16]);
+        write_varuint(128, &mut data);
+        data.extend([1; 9]);
+        let ids = decode(&data, 27).unwrap();
+        assert_eq!(&ids[..17], &(0..=16).map(|n| n * 127).collect::<Vec<_>>());
+        assert_eq!(&ids[17..], &(2160..2170).collect::<Vec<_>>());
+        for n in 0..27 {
+            assert_eq!(decode(&data, n), Err(QztError::ResourceLimitExceeded));
+        }
+        for i in 1..=16 {
+            let mut bad = [1; 17];
+            bad[i] = 0;
+            assert_eq!(decode(&bad, 17), Err(QztError::ContainerCorrupt));
+        }
+        let mut bad = vec![1; 8];
+        bad.push(128);
+        assert_eq!(decode(&bad, 8), Err(QztError::ResourceLimitExceeded));
+        assert_eq!(decode(&bad, 9), Err(QztError::UnexpectedEof));
+        bad.push(0);
+        assert_eq!(decode(&bad, 9), Err(QztError::ContainerCorrupt));
+
+        let mut high = Vec::new();
+        write_varuint(u64::MAX - 8, &mut high);
+        high.extend([1; 8]);
+        assert_eq!(decode(&high, 9).unwrap()[8], u64::MAX);
+        high.push(1);
+        assert_eq!(decode(&high, 10), Err(QztError::ContainerCorrupt));
+    }
 
     #[test]
     fn read_varuint_fixed_input_classes() {

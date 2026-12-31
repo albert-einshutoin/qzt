@@ -24,6 +24,38 @@ struct Word {
     late: u64,
 }
 
+// Set-bit positions within each possible byte, padded to eight entries.
+static POSITIONS: [[u8; 8]; 256] = {
+    let mut table = [[0; 8]; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut n = 0;
+        let mut bit = 0;
+        while bit < 8 {
+            if byte & (1 << bit) != 0 {
+                table[byte][n] = bit;
+                n += 1;
+            }
+            bit += 1;
+        }
+        byte += 1;
+    }
+    table
+};
+
+fn dense_positions(mask: u64) -> ([u8; 64], usize) {
+    let mut positions = [0; 64];
+    let mut n = 0;
+    for (start, byte) in (0_u8..64).step_by(8).zip(mask.to_le_bytes()) {
+        let offsets = POSITIONS[usize::from(byte)].map(|bit| start + bit);
+        // Each group contributes at most eight IDs. The next write overlaps
+        // only padding, so all eight stores fit even for the final byte.
+        positions[n..n + 8].copy_from_slice(&offsets);
+        n += byte.count_ones() as usize;
+    }
+    (positions, n)
+}
+
 pub(super) struct Postings(Vec<Word>);
 
 impl Postings {
@@ -92,15 +124,30 @@ impl Postings {
         });
     }
 
-    pub(super) fn collect<T>(self, mut map: impl FnMut(u64) -> Option<T>) -> Vec<T> {
+    pub(super) fn collect<T>(self, mut map: impl FnMut(u64) -> T) -> Vec<T> {
         let count = self.0.iter().map(|w| w.present.count_ones() as usize).sum();
         let mut results = Vec::with_capacity(count);
         for mut word in self.0 {
+            // Consecutive IDs need no per-bit scan. The exact-size iterator
+            // also lets Vec reserve and write the whole group together.
+            if word.present == u64::MAX {
+                results.extend((word.base..word.base + 64).map(&mut map));
+                continue;
+            }
+            // Amortize the fixed eight byte lookups over at least half
+            // a word. For sparse words, touch only the set bits.
+            if word.present.count_ones() >= 32 {
+                let (offsets, n) = dense_positions(word.present);
+                results.extend(
+                    offsets[..n]
+                        .iter()
+                        .map(|&bit| map(word.base + u64::from(bit))),
+                );
+                continue;
+            }
             while word.present != 0 {
                 let id = word.base + u64::from(word.present.trailing_zeros());
-                if let Some(value) = map(id) {
-                    results.push(value);
-                }
+                results.push(map(id));
                 word.present &= word.present - 1;
             }
         }
@@ -131,7 +178,7 @@ impl List {
                 }
                 ids
             }
-            Self::Bitmap(words) => words.collect(Some),
+            Self::Bitmap(words) => words.collect(std::convert::identity),
         }
     }
 
@@ -192,6 +239,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dense_expansion_matches_each_bit_position_in_order() {
+        // Vary every possible byte in every slot, including empty bytes
+        // between dense neighbors and the transition at 32 set bits.
+        for pattern in [u64::MAX, 0x5555_5555_5555_5555] {
+            for shift in (0..64).step_by(8) {
+                for byte in 0..=255_u64 {
+                    let mask = (pattern & !(255 << shift)) | (byte << shift);
+                    let word = Word {
+                        base: 64,
+                        present: mask,
+                        ..Word::default()
+                    };
+                    let ids = Postings(vec![word]).collect(std::convert::identity);
+                    let expected = (0..64).filter(|i| mask & (1 << i) != 0).map(|i| i + 64);
+                    assert!(ids.into_iter().eq(expected));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn bitmap_rejects_bad_extent_padding_or_orphan_edges_and_counts_ids() {
         let mut bytes = [0; STRIDE * 2];
         let decode = |data: &[u8]| List::decode(data, true, 65, &mut QueryBudget::default());
@@ -230,7 +298,10 @@ mod tests {
                         ids.intersect(&Postings::pack(std::iter::once(second * 4 + b)));
                         let keep =
                             first == second || (first + 1 == second && a & 2 != 0 && b & 1 != 0);
-                        assert_eq!(ids.collect(Some), if keep { vec![first] } else { vec![] });
+                        assert_eq!(
+                            ids.collect(std::convert::identity),
+                            if keep { vec![first] } else { vec![] }
+                        );
                     }
                 }
             }
