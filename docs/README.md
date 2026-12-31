@@ -23,8 +23,9 @@ translations where available.
 
 ## Release and validation evidence
 
-- [v0.1.0-pre.10 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.10) and [verification steps](releases/v0.1.0-pre.10-candidate.md)
-- Previous [v0.1.0-pre.9 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9) and [published verification run](https://github.com/albert-einshutoin/qzt/actions/runs/52109897909)
+- [v0.1.0-pre.11 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.11) and [verification steps](releases/v0.1.0-pre.11-candidate.md)
+- Previous [v0.1.0-pre.10 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.10) and [published verification run](https://github.com/albert-einshutoin/qzt/actions/runs/52790770417)
+- [v0.1.0-pre.9 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.9) and [published verification run](https://github.com/albert-einshutoin/qzt/actions/runs/52109897909)
 - [v0.1.0-pre.8 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.8) and [published-asset verification on four native targets](releases/v0.1.0-pre.8-published.md)
 - Historical [pre.6 external validation procedure](guides/external-validation.md) (pinned to pre.6)
 - Historical [v0.1.0-pre.5 GitHub prerelease](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.5), [published-asset verification](https://github.com/albert-einshutoin/qzt/issues/323), and [durable raw evidence](releases/v0.1.0-pre.5-publication-evidence.json)

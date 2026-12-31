@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.1.0-pre.11 - 2026-12-31
+
+GitHub technical preview for macOS, Linux and Windows.
+
+- The Rust disk QZI writer now uses bitmaps for frequent trigrams and delta
+  encoding for sparse lists. Queries intersect masks in 64-block groups
+  while preserving matches across block boundaries (#383).
+- Expand dense posting lists in batches and decode runs of eight positive
+  one-byte deltas together in safe Rust (#384). Index-only results are
+  unverified. Use `visit_matches` to verify hits against the original bytes.
+
+**Upgrade readers first.** Pre.11 reads pre.10 `QZIDSK01` indexes. Pre.10
+cannot open newly built `QZIDSK02` indexes. Keep the older index for
+rollback. QZT archives and CLI QZI v1/v2 indexes need no conversion.
+See the [upgrade and measurement notes](https://github.com/albert-einshutoin/qzt/blob/v0.1.0-pre.11/docs/releases/v0.1.0-pre.11-candidate.md).
+No crates.io publication.
+
 ## 0.1.0-pre.10 - 2026-12-30
 
 GitHub technical preview for macOS, Linux and Windows.

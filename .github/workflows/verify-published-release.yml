@@ -1,4 +1,4 @@
-name: Verify published v0.1.0-pre.10
+name: Verify published v0.1.0-pre.11
 
 # Read-only verification of actual GitHub Release URLs. This workflow never builds
 # products, creates tags, or hosts assets.
@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       product_sha:
-        description: Full commit SHA verified by the pre.10 candidate run and tagged for publication
+        description: Full commit SHA verified by the pre.11 candidate run and tagged for publication
         type: string
         required: true
       release_run_id:
-        description: Exact successful tag-only release run ID for the fixed pre.10 source
+        description: Exact successful tag-only release run ID for the fixed pre.11 source
         type: string
         required: true
       release_run_attempt:
@@ -23,14 +23,14 @@ permissions:
   actions: read
 
 env:
-  TAG: v0.1.0-pre.10
-  VERSION: qzt 0.1.0-pre.10
+  TAG: v0.1.0-pre.11
+  VERSION: qzt 0.1.0-pre.11
   PRODUCT_SHA: ${{ inputs.product_sha }}
   RELEASE_RUN_ID: ${{ inputs.release_run_id }}
   RELEASE_RUN_ATTEMPT: ${{ inputs.release_run_attempt }}
 
 concurrency:
-  group: published-pre10-${{ github.ref }}
+  group: published-pre11-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -65,7 +65,7 @@ jobs:
             --output target/published/evidence.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: published-pre10-global
+          name: published-pre11-global
           path: target/published/evidence.json
           if-no-files-found: error
           retention-days: 14
@@ -110,7 +110,7 @@ jobs:
             --output target/published/evidence.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: published-pre10-${{ matrix.target }}
+          name: published-pre11-${{ matrix.target }}
           path: target/published/evidence.json
           if-no-files-found: error
           retention-days: 14

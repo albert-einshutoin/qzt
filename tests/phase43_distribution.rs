@@ -59,13 +59,13 @@ fn job_runs_on<'a>(workflow: &'a str, job: &str) -> &'a str {
 fn distribution_is_reproducibly_pinned_for_the_preview_candidate() {
     // Distribution remains explicitly configured instead of inferring release
     // intent from crates.io publication eligibility.
-    for requirement in ["version = \"0.1.0-pre.10\"", "dist = true"] {
+    for requirement in ["version = \"0.1.0-pre.11\"", "dist = true"] {
         assert!(
             MANIFEST.contains(requirement),
             "missing package distribution contract: {requirement}"
         );
     }
-    assert!(FUZZ_MANIFEST.contains("qzt = { path = \"..\", version = \"=0.1.0-pre.10\""));
+    assert!(FUZZ_MANIFEST.contains("qzt = { path = \"..\", version = \"=0.1.0-pre.11\""));
 
     for requirement in [
         "cargo-dist-version = \"0.31.0\"",
@@ -204,10 +204,10 @@ fn candidate_workflow_builds_exact_unpublished_source_on_native_runners() {
     assert!(CANDIDATE_WORKFLOW.contains("candidate_sha:"));
     assert!(CANDIDATE_WORKFLOW.contains("test -z \"$(git status --porcelain)\""));
     assert!(CANDIDATE_WORKFLOW.contains("git merge-base --is-ancestor"));
-    assert!(CANDIDATE_WORKFLOW.contains("dist plan --tag=v0.1.0-pre.10"));
-    assert!(CANDIDATE_WORKFLOW.contains("--expected-tag v0.1.0-pre.10"));
-    assert!(CANDIDATE_WORKFLOW.contains("scripts/release-workflow-build.sh build --tag=v0.1.0-pre.10 --print=linkage --allow-dirty --output-format=json --artifacts=local"));
-    assert!(CANDIDATE_WORKFLOW.contains("scripts/release-workflow-build.sh build --tag=v0.1.0-pre.10 --allow-dirty --output-format=json --artifacts=global"));
+    assert!(CANDIDATE_WORKFLOW.contains("dist plan --tag=v0.1.0-pre.11"));
+    assert!(CANDIDATE_WORKFLOW.contains("--expected-tag v0.1.0-pre.11"));
+    assert!(CANDIDATE_WORKFLOW.contains("scripts/release-workflow-build.sh build --tag=v0.1.0-pre.11 --print=linkage --allow-dirty --output-format=json --artifacts=local"));
+    assert!(CANDIDATE_WORKFLOW.contains("scripts/release-workflow-build.sh build --tag=v0.1.0-pre.11 --allow-dirty --output-format=json --artifacts=global"));
     assert_eq!(
         CANDIDATE_WORKFLOW
             .matches("scripts/release-workflow-build.sh copy")
@@ -257,12 +257,12 @@ fn both_readmes_offer_installer_checksum_and_source_fallback_paths() {
             "## Install",
             "cargo install qzt --version 0.1.0 --locked",
             "qzt-installer.sh",
-            "v0.1.0-pre.10",
+            "v0.1.0-pre.11",
             ".sha256",
             "set -eu",
             "shasum -a 256",
             "Get-FileHash -Algorithm SHA256",
-            "cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.10 --locked",
+            "cargo install --git https://github.com/albert-einshutoin/qzt --tag v0.1.0-pre.11 --locked",
             "docs/guides/examples/smoke-pre5-release-tour.sh",
         ] {
             assert!(
@@ -306,8 +306,8 @@ fn published_release_verification_keeps_product_and_verifier_separate() {
     assert!(PUBLISHED_VERIFIER.contains("candidate.checksum_matches(archive, sidecar)"));
     assert!(PUBLISHED_VERIFIER.contains("candidate.run_smoke(binary, smoke_work"));
     assert!(PUBLISHED_VERIFIER.contains("VERSION = \"qzt 0.1.0-pre.3\""));
-    assert!(PUBLISHED_WORKFLOW.contains("TAG: v0.1.0-pre.10"));
-    assert!(PUBLISHED_WORKFLOW.contains("VERSION: qzt 0.1.0-pre.10"));
+    assert!(PUBLISHED_WORKFLOW.contains("TAG: v0.1.0-pre.11"));
+    assert!(PUBLISHED_WORKFLOW.contains("VERSION: qzt 0.1.0-pre.11"));
     assert!(PUBLISHED_WORKFLOW.contains("PRODUCT_SHA: ${{ inputs.product_sha }}"));
     let guard = r#"[[ "$PRODUCT_SHA" =~ ^[0-9a-f]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$PRODUCT_SHA""#;

@@ -1,13 +1,18 @@
 # QZT リリースチェックリスト
 
-## 技術プレビュー pre.10
+## 技術プレビュー pre.11
 
-[pre.10 の検証と公開手順](releases/v0.1.0-pre.10-candidate.ja.md)を参照してください。
+[pre.11 の検証と公開手順](releases/v0.1.0-pre.11-candidate.ja.md)を参照してください。
 手動の候補検証を通過したマージコミットにタグを付けます。公開物検証には同じ
 `product_sha`、Releaseの実行IDと試行番号が必要です。
-[配布ページ](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.10)と
+[配布ページ](https://github.com/albert-einshutoin/qzt/releases/tag/v0.1.0-pre.11)と
 [公開物検証の実行履歴](https://github.com/albert-einshutoin/qzt/actions/workflows/verify-published-release.yml)
 でそれぞれの状態を確認できます。タグ作成後に候補検証は再実行しません。
+
+## 以前の公開済みpreview: pre.10
+
+[公開物検証](https://github.com/albert-einshutoin/qzt/actions/runs/52790770417)の対象は `v0.1.0-pre.10`
+(`c4644deac867a94eaf5d3c86b59ff7e94bdb3b37`)です。
 
 ## 以前の公開済みpreview: pre.9
 

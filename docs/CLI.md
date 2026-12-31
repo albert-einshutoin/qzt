@@ -1,9 +1,9 @@
-# qzt CLI Reference (pre.10; QZT format v0.1)
+# qzt CLI Reference (pre.11; QZT format v0.1)
 
-This page describes the `v0.1.0-pre.10` CLI, including context,
+This page describes the `v0.1.0-pre.11` CLI, including context,
 and its automation contract. The `--max-build-*` options marked pre.7 below
 first shipped in pre.7; earlier public binaries do not have them.
-See [pre.10 changes and verification steps](releases/v0.1.0-pre.10-candidate.md).
+See [pre.11 changes and verification steps](releases/v0.1.0-pre.11-candidate.md).
 Use the [fixed-version installation steps](../README.md#install).
 `v0.1` identifies the container format, not the CLI distribution. Examples
 here use the fixture in [Reproducing the examples](#reproducing-the-examples).
