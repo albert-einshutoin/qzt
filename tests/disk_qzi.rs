@@ -105,6 +105,29 @@ fn boundary_postings_and_windows_need_no_source_io() {
 }
 
 #[test]
+fn repeated_and_colliding_keys_preserve_postings_and_edge_flags() {
+    // "biu" and three NULs both map to bucket zero. Eviction must not
+    // create a second posting, and a hit at the end must retain LATE.
+    let mut text = vec![0; 2 * 65536];
+    text[512..515].copy_from_slice(b"biu");
+    text[65536..65539].copy_from_slice(b"XYZ");
+    let reader = counted(&text);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("collisions.qzi");
+    build_serially(&reader, &path).unwrap();
+    let index = DiskQzi::open_path(&path, &reader).unwrap();
+    assert_eq!(index.postings("biu").unwrap().block_ids, [0]);
+    assert_eq!(index.postings("\0\0\0").unwrap().block_ids, [0, 1]);
+    let mut hits = Vec::new();
+    index
+        .visit_matches(&reader, "\0\0\0XYZ", u64::MAX, |h| {
+            hits.push(h.logical_offset);
+        })
+        .unwrap();
+    assert_eq!(hits, [65533]);
+}
+
+#[test]
 fn large_vocabulary_and_partial_reads() {
     let mut text = String::new();
     for c in (0x10000..0x26000).filter_map(char::from_u32) {
