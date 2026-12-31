@@ -1,6 +1,5 @@
-use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use super::postings::{BITMAP, Postings, bitmap_bytes};
@@ -20,6 +19,7 @@ const PER_SHARD: usize = BUCKETS / SHARDS;
 const MAX_RECORDS: usize = 8 * 1024 * 1024;
 const MAX_SCRATCH: u64 = 8 << 30;
 type Record = [u8; 12];
+const BATCH: usize = (64 * 1024) / size_of::<Record>();
 
 /// Completed disk QZI build, counting unique (trigram, block) postings.
 #[derive(Debug, Clone, Copy, Default)]
@@ -41,7 +41,8 @@ fn io(error: std::io::Error) -> SearchError {
 }
 
 struct Shard {
-    out: BufWriter<File>,
+    file: File,
+    pending: Vec<Record>,
     count: usize,
     digest: blake3::Hasher,
 }
@@ -49,29 +50,42 @@ struct Shard {
 impl Shard {
     fn new(parent: &Path) -> SearchResult<Self> {
         Ok(Self {
-            out: BufWriter::with_capacity(64 * 1024, tempfile::tempfile_in(parent).map_err(io)?),
+            file: tempfile::tempfile_in(parent).map_err(io)?,
+            pending: Vec::with_capacity(BATCH),
             count: 0,
             digest: blake3::Hasher::new(),
         })
     }
 
+    // Hash the exact bytes written, once per batch instead of per posting.
+    fn flush(&mut self) -> SearchResult<()> {
+        let bytes = self.pending.as_flattened();
+        self.file.write_all(bytes).map_err(io)?;
+        self.digest.update(bytes);
+        self.pending.clear();
+        Ok(())
+    }
+
     fn sorted(mut self) -> SearchResult<Vec<Record>> {
-        self.out.flush().map_err(io)?;
-        let file = self.out.get_mut();
-        file.rewind().map_err(io)?;
+        self.flush()?;
+        self.file.rewind().map_err(io)?;
         let mut records = vec![[0; 12]; self.count];
-        file.read_exact(records.as_flattened_mut()).map_err(io)?;
+        self.file
+            .read_exact(records.as_flattened_mut())
+            .map_err(io)?;
         if blake3::hash(records.as_flattened()) != self.digest.finalize() {
             return Err(SearchError::Sidecar(QztError::ContainerCorrupt));
         }
-        records.sort_unstable();
+        // Blocks spill in increasing order, once per key per block. A stable
+        // key-only sort keeps IDs ordered without comparing the posting bytes.
+        records.sort_by(|a, b| a[..8].cmp(&b[..8]));
         Ok(records)
     }
 }
 
 fn spill(
     keys: &mut Vec<u64>,
-    edges: &mut HashMap<u64, u32>,
+    edges: &mut Vec<(u64, u32)>,
     block: u32,
     shards: &mut [Shard],
     stats: &mut DiskQziStats,
@@ -86,10 +100,17 @@ fn spill(
         MAX_SCRATCH,
         stats.scratch_bytes,
     )?;
+    // At most 512 edge starts. Merge them in key order, including keys
+    // occurring on both edges, without hashing every interior posting.
+    edges.sort_unstable();
+    let mut flags = edges.drain(..).peekable();
     for k in keys.drain(..) {
         let mut record = [0; 12];
         record[..8].copy_from_slice(&k.to_be_bytes());
-        let posting = (block << 2) | edges.get(&k).copied().unwrap_or(0);
+        let mut posting = block << 2;
+        while let Some((_, flag)) = flags.next_if(|&(key, _)| key == k) {
+            posting |= flag;
+        }
         record[8..].copy_from_slice(&posting.to_be_bytes());
         let shard = &mut shards[usize::from(record[0] >> 1)];
         shard.count += 1;
@@ -99,10 +120,12 @@ fn spill(
             usize_to_u64(MAX_RECORDS)?,
             usize_to_u64(shard.count)?,
         )?;
-        shard.out.write_all(&record).map_err(io)?;
-        shard.digest.update(&record);
+        shard.pending.push(record);
+        if shard.pending.len() == BATCH {
+            shard.flush()?;
+        }
     }
-    edges.clear();
+    debug_assert!(flags.next().is_none());
     Ok(())
 }
 
@@ -113,7 +136,10 @@ fn partition<R: ReadAt>(
 ) -> SearchResult<()> {
     let mut digest = blake3::Hasher::new();
     let mut keys = Vec::new();
-    let mut edges = HashMap::new();
+    let mut edges = Vec::new();
+    // A hit proves this exact key was already queued in the current block.
+    // Collisions can only add duplicates, removed by the bounded block sort.
+    let mut recent = vec![(0_u64, u32::MAX); BUCKETS];
     // Carry two scalars across both chunk and block boundaries. Attribute
     // each trigram to its first byte, even when the third scalar is elsewhere.
     let mut previous = [(0_u64, '\0'); 2];
@@ -136,14 +162,18 @@ fn partition<R: ReadAt>(
                     u32::try_from(start / BLOCK).map_err(|_| QztError::ResourceLimitExceeded)?;
             }
             let k = key(a, b, c);
-            keys.push(k);
-            // Only starts this close to the edge can participate in a
-            // cross-block query. Interior starts need no separate metadata.
+            let [hi, lo, ..] = k.to_be_bytes();
+            let slot = &mut recent[super::bucket(hi, lo)];
+            if *slot != (k, block) {
+                *slot = (k, block);
+                keys.push(k);
+            }
+            // A repeated key can acquire a new edge flag even on a cache hit.
             let offset = start % BLOCK;
             if offset < MAX_QUERY {
-                *edges.entry(k).or_default() |= EARLY;
+                edges.push((k, EARLY));
             } else if offset >= BLOCK - MAX_QUERY {
-                *edges.entry(k).or_default() |= LATE;
+                edges.push((k, LATE));
             }
         }
     }
@@ -255,4 +285,39 @@ pub fn build_disk_qzi<R: ReadAt>(
     out.as_file().sync_all().map_err(io)?;
     out.persist_noclobber(path).map_err(|e| io(e.error))?;
     Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spill_checks_both_full_and_partial_batches() {
+        let dir = tempfile::tempdir().unwrap();
+        for corrupt in [false, true] {
+            // These keys all route to shard zero. Leave one record pending.
+            let mut shard = Shard::new(dir.path()).unwrap();
+            let mut keys = (0..=BATCH as u64).collect();
+            spill(
+                &mut keys,
+                &mut Vec::new(),
+                0,
+                std::slice::from_mut(&mut shard),
+                &mut DiskQziStats::default(),
+            )
+            .unwrap();
+            assert_eq!(shard.pending.len(), 1);
+            if corrupt {
+                shard.file.rewind().unwrap();
+                shard.file.write_all(&[1]).unwrap();
+                shard.file.seek(SeekFrom::End(0)).unwrap();
+                assert!(matches!(
+                    shard.sorted(),
+                    Err(SearchError::Sidecar(QztError::ContainerCorrupt))
+                ));
+            } else {
+                assert_eq!(shard.sorted().unwrap().len(), BATCH + 1);
+            }
+        }
+    }
 }

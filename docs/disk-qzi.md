@@ -72,10 +72,15 @@ still need pre.10. The CLI and grouped builders continue to use
 does not change.
 
 Construction decodes one chunk at a time and checks the original digest.
-It deduplicates one logical block at a time, spills 12-byte records to 128
-temporary files, checks each partition digest and sorts one partition at a
-time. Allow 129 open files per concurrent build plus the reader and process
-overhead. Allow space beside the output for both scratch and final files.
+It deduplicates one logical block at a time. A fixed table skips repeated
+keys within a block before sorting. Bucket collisions still go through exact
+deduplication, and every edge occurrence contributes its flags. The writer
+batches 12-byte records into 128 temporary files and checks each partition
+digest before sorting. Blocks arrive in increasing order, so a stable sort by
+trigram alone preserves posting order. Only one partition is sorted at a
+time. Allow memory for the stable sort's temporary buffer as well as the
+records below, 129 open files per build plus reader and process overhead,
+and space beside the output for both scratch and final files.
 Publication uses a synced temporary file and refuses to overwrite a path.
 
 | Resource | Inclusive limit |
