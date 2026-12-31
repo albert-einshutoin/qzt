@@ -72,15 +72,28 @@ still need pre.10. The CLI and grouped builders continue to use
 does not change.
 
 Construction decodes one chunk at a time and checks the original digest.
+Within a block it batches 16 overlapping trigrams when all 18 bytes are
+ASCII and the starts are away from the edges. Scalar processing carries
+the last two characters across batches, chunk boundaries and block edges.
 It deduplicates one logical block at a time. A fixed table skips repeated
 keys within a block before sorting. Bucket collisions still go through exact
 deduplication, and every edge occurrence contributes its flags. The writer
 batches 12-byte records into 128 temporary files and checks each partition
 digest before sorting. Blocks arrive in increasing order, so a stable sort by
-trigram alone preserves posting order. Only one partition is sorted at a
-time. Allow memory for the stable sort's temporary buffer as well as the
-records below, 129 open files per build plus reader and process overhead,
-and space beside the output for both scratch and final files.
+trigram alone preserves posting order.
+
+For at least 1,048,576 postings the builder sorts and encodes consecutive
+partitions on up to four threads including the caller, subject to available
+parallelism. Smaller builds run on the caller alone. Each batch holds at
+most 8,388,608 records in total (96 MiB). The caller streams its own pages
+and writes the other results in partition order. Those other partitions
+share a limit of 4,194,304 records, at most 64 MiB of encoded payload.
+An oversized partition within the per-partition limit runs alone when
+necessary. Failure to determine parallelism or start a worker fails the build.
+
+Allow additional memory for stable sort buffers, pages and thread stacks,
+129 open files per build plus reader and process overhead, and space beside
+the output for both scratch and final files.
 Publication uses a synced temporary file and refuses to overwrite a path.
 
 | Resource | Inclusive limit |

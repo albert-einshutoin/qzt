@@ -105,6 +105,36 @@ fn boundary_postings_and_windows_need_no_source_io() {
 }
 
 #[test]
+fn ascii_batches_keep_trigrams_across_utf8_and_chunk_transitions() {
+    let mut text = vec![b'.'; 65536 + 1024];
+    // Each marker needs distinct trigrams. Another occurrence in the
+    // same block could otherwise mask a missing posting during verification.
+    let starts = [249, 1021, 8183, 65260, 65534, 65536 + 255];
+    let markers = starts
+        .into_iter()
+        .zip('A'..='F')
+        .map(|(start, tag)| {
+            let run: String = ('a'..='q').flat_map(|c| [tag, c]).collect();
+            let marker = format!("水{run}😀{tag}Y");
+            text[start..start + marker.len()].copy_from_slice(marker.as_bytes());
+            (start, marker)
+        })
+        .collect::<Vec<_>>();
+    let reader = counted(&text);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mixed.qzi");
+    build_serially(&reader, &path).unwrap();
+    let index = DiskQzi::open_path(path, &reader).unwrap();
+    for (start, marker) in markers {
+        let mut hits = Vec::new();
+        index
+            .visit_matches(&reader, &marker, u64::MAX, |h| hits.push(h.logical_offset))
+            .unwrap();
+        assert_eq!(hits, [start as u64]);
+    }
+}
+
+#[test]
 fn repeated_and_colliding_keys_preserve_postings_and_edge_flags() {
     // "biu" and three NULs both map to bucket zero. Eviction must not
     // create a second posting, and a hit at the end must retain LATE.

@@ -12,8 +12,7 @@ use crate::primitives::usize_to_u64;
 use crate::search::write_varuint;
 use crate::{Checksum, QztError, QztFileReader, ReadAt, SearchError};
 
-// The first seven bits route to scratch files. Only one partition is sorted
-// in memory. Cap skew separately so an adversarial distribution cannot grow it.
+// The high seven bits route to scratch files. Limit both skew and total spill.
 const SHARDS: usize = 128;
 const PER_SHARD: usize = BUCKETS / SHARDS;
 const MAX_RECORDS: usize = 8 * 1024 * 1024;
@@ -129,6 +128,28 @@ fn spill(
     Ok(())
 }
 
+fn remember(k: u64, block: u32, recent: &mut [(u64, u32)], keys: &mut Vec<u64>) {
+    let [hi, lo, ..] = k.to_be_bytes();
+    let slot = &mut recent[super::bucket(hi, lo)];
+    if *slot != (k, block) {
+        *slot = (k, block);
+        keys.push(k);
+    }
+}
+
+// The two preceding bytes are included in the ASCII check. A non-ASCII
+// predecessor or a chunk boundary must go through the scalar carry below.
+const LANES: usize = 16;
+fn ascii_keys(bytes: &[u8; LANES + 2]) -> [u64; LANES] {
+    std::array::from_fn(|i| {
+        key(
+            char::from(bytes[i]),
+            char::from(bytes[i + 1]),
+            char::from(bytes[i + 2]),
+        )
+    })
+}
+
 fn partition<R: ReadAt>(
     reader: &QztFileReader<R>,
     shards: &mut [Shard],
@@ -149,9 +170,35 @@ fn partition<R: ReadAt>(
         let bytes = reader.decode_entry(entry)?;
         digest.update(&bytes);
         let text = std::str::from_utf8(&bytes).map_err(|_| QztError::InvalidUtf8)?;
-        for (i, c) in text.char_indices() {
+        let mut cursor = 0;
+        while cursor < bytes.len() {
+            let at = entry.logical_offset + usize_to_u64(cursor)?;
+            // Only batch starts strictly inside one block. Its first 256
+            // starts always pass through the block transition and flag logic.
+            if bytes[cursor].is_ascii()
+                && cursor >= 2
+                && (MAX_QUERY + 2..=BLOCK - MAX_QUERY - LANES as u64).contains(&(at % BLOCK))
+            {
+                if let Some(group) = bytes[cursor - 2..]
+                    .first_chunk::<{ LANES + 2 }>()
+                    .filter(|g| g.is_ascii())
+                {
+                    for k in ascii_keys(group) {
+                        remember(k, block, &mut recent, &mut keys);
+                    }
+                    let end = at + LANES as u64;
+                    previous = [
+                        (end - 2, char::from(group[LANES])),
+                        (end - 1, char::from(group[LANES + 1])),
+                    ];
+                    cursor += LANES;
+                    continue;
+                }
+            }
+            let c = text[cursor..].chars().next().ok_or(QztError::InvalidUtf8)?;
+            cursor += c.len_utf8();
             let [(start, a), (_, b)] = previous;
-            previous = [previous[1], (entry.logical_offset + usize_to_u64(i)?, c)];
+            previous = [previous[1], (at, c)];
             if seen < 2 {
                 seen += 1;
                 continue;
@@ -162,12 +209,7 @@ fn partition<R: ReadAt>(
                     u32::try_from(start / BLOCK).map_err(|_| QztError::ResourceLimitExceeded)?;
             }
             let k = key(a, b, c);
-            let [hi, lo, ..] = k.to_be_bytes();
-            let slot = &mut recent[super::bucket(hi, lo)];
-            if *slot != (k, block) {
-                *slot = (k, block);
-                keys.push(k);
-            }
+            remember(k, block, &mut recent, &mut keys);
             // A repeated key can acquire a new edge flag even on a cache hit.
             let offset = start % BLOCK;
             if offset < MAX_QUERY {
@@ -187,11 +229,11 @@ fn encode(
     records: &[Record],
     bitmap_len: usize,
     page: &mut Vec<u8>,
-    stats: &mut DiskQziStats,
+    terms: &mut u64,
 ) -> SearchResult<()> {
     page.clear();
     for list in records.chunk_by(|a, b| a[..8] == b[..8]) {
-        stats.terms += 1;
+        *terms += 1;
         page.extend_from_slice(&list[0][..8]);
         let size_at = page.len();
         page.extend_from_slice(&[0; 4]);
@@ -226,13 +268,84 @@ fn encode(
     Ok(())
 }
 
+// Never keep more records in flight than the existing single-shard limit.
+// Large or skewed partitions can occupy the entire budget on their own.
+const MAX_WORKERS: usize = 4;
+const MIN_PARALLEL_POSTINGS: u64 = 1 << 20;
+
+fn encode_shard(
+    (id, shard): (usize, Shard),
+    bitmap_len: usize,
+    mut emit: impl FnMut(&[u8]) -> SearchResult<()>,
+) -> SearchResult<u64> {
+    let sorted = shard.sorted()?;
+    let mut rest = sorted.as_slice();
+    let mut page = Vec::new();
+    let mut terms = 0;
+    for bucket in id * PER_SHARD..(id + 1) * PER_SHARD {
+        let n = rest.partition_point(|r| super::bucket(r[0], r[1]) == bucket);
+        encode(&rest[..n], bitmap_len, &mut page, &mut terms)?;
+        rest = &rest[n..];
+        emit(&page)?;
+    }
+    Ok(terms)
+}
+
+fn write_shards(
+    shards: Vec<Shard>,
+    bitmap_len: usize,
+    workers: usize,
+    mut emit: impl FnMut(&[u8]) -> SearchResult<()>,
+) -> SearchResult<u64> {
+    let mut pending = shards.into_iter().enumerate().peekable();
+    let mut terms = 0;
+    while let Some(first) = pending.next() {
+        // The caller streams the first shard. Only buffer later shards,
+        // at most 16 encoded bytes per record (12-byte header + 4-byte ID).
+        let mut budget = (MAX_RECORDS - first.1.count).min(MAX_RECORDS / 2);
+        std::thread::scope(|scope| -> SearchResult<()> {
+            let mut jobs = Vec::new();
+            while jobs.len() + 1 < workers {
+                let Some(next) = pending.next_if(|(_, shard)| shard.count <= budget) else {
+                    break;
+                };
+                budget -= next.1.count;
+                let job = std::thread::Builder::new()
+                    .spawn_scoped(scope, move || {
+                        let mut pages = Vec::with_capacity(PER_SHARD);
+                        let count = encode_shard(next, bitmap_len, |page| {
+                            pages.push(Box::<[u8]>::from(page));
+                            Ok(())
+                        })?;
+                        Ok::<_, SearchError>((count, pages))
+                    })
+                    .map_err(io)?;
+                jobs.push(job);
+            }
+            terms += encode_shard(first, bitmap_len, &mut emit)?;
+            // File offsets and the directory digest depend on shard order.
+            for job in jobs {
+                let (count, pages) = job
+                    .join()
+                    .map_err(|_| io(std::io::Error::other("QZI worker panicked")))??;
+                terms += count;
+                for page in pages {
+                    emit(&page)?;
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(terms)
+}
+
 /// Builds a Unicode trigram disk QZI next to the requested destination.
 /// Requires a trusted writable directory. Never replaces an existing path.
 /// Uses 128 temporary partitions and a separate file for atomic publication.
 ///
 /// # Errors
 ///
-/// Fails on source integrity/UTF-8 errors, I/O errors, or budget exhaustion
+/// Fails on source integrity/UTF-8 errors, I/O or worker startup errors, or budget exhaustion
 /// (64 GiB source, 8 GiB spill, 8 Mi records per partition, 4 MiB per bucket).
 /// No partial index is published on build failure.
 pub fn build_disk_qzi<R: ReadAt>(
@@ -262,21 +375,22 @@ pub fn build_disk_qzi<R: ReadAt>(
     let mut header = identity(reader)?;
     stats.index_bytes = usize_to_u64(PREFIX)?;
     out.seek(SeekFrom::Start(stats.index_bytes)).map_err(io)?;
-    let mut page = Vec::new();
     let bitmap_len = bitmap_bytes(reader.info().original_size.div_ceil(BLOCK))?;
-    for (i, shard) in shards.into_iter().enumerate() {
-        let sorted = shard.sorted()?;
-        let mut rest = sorted.as_slice();
-        for bucket in i * PER_SHARD..(i + 1) * PER_SHARD {
-            let n = rest.partition_point(|r| super::bucket(r[0], r[1]) == bucket);
-            encode(&rest[..n], bitmap_len, &mut page, &mut stats)?;
-            rest = &rest[n..];
-            out.write_all(&page).map_err(io)?;
-            stats.index_bytes += usize_to_u64(page.len())?;
-            header.extend_from_slice(&stats.index_bytes.to_le_bytes());
-            header.extend_from_slice(blake3::hash(&page).as_bytes());
-        }
-    }
+    let workers = if stats.postings >= MIN_PARALLEL_POSTINGS {
+        std::thread::available_parallelism()
+            .map_err(io)?
+            .get()
+            .min(MAX_WORKERS)
+    } else {
+        1
+    };
+    stats.terms = write_shards(shards, bitmap_len, workers, |page| {
+        out.write_all(page).map_err(io)?;
+        stats.index_bytes += usize_to_u64(page.len())?;
+        header.extend_from_slice(&stats.index_bytes.to_le_bytes());
+        header.extend_from_slice(blake3::hash(page).as_bytes());
+        Ok(())
+    })?;
     debug_assert_eq!(header.len(), DIRECTORY);
     let digest = blake3::hash(&header);
     out.rewind().map_err(io)?;
@@ -290,6 +404,72 @@ pub fn build_disk_qzi<R: ReadAt>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ascii_lanes_match_scalar_keys() {
+        for seed in 0_u8..=127 {
+            let mut n = seed;
+            let bytes = std::array::from_fn(|_| {
+                n = n.wrapping_mul(37).wrapping_add(11) & 127;
+                n
+            });
+            for (k, w) in ascii_keys(&bytes).into_iter().zip(bytes.windows(3)) {
+                assert_eq!(k, key(w[0].into(), w[1].into(), w[2].into()));
+            }
+        }
+    }
+
+    #[test]
+    fn workers_preserve_bucket_order_and_propagate_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let make_shards = || {
+            let mut shards: Vec<_> = (0..5).map(|_| Shard::new(dir.path()).unwrap()).collect();
+            // Mix empty pages, bitmaps and delta lists across two batches.
+            for block in 0..32 {
+                let mut keys = vec![0, 1 << 57, 3 << 57, 4 << 57];
+                if block == 0 {
+                    keys.push(1 << 56);
+                    keys.push((3 << 57) + 1);
+                }
+                spill(
+                    &mut keys,
+                    &mut Vec::new(),
+                    block,
+                    &mut shards,
+                    &mut DiskQziStats::default(),
+                )
+                .unwrap();
+            }
+            shards
+        };
+        let encode_pages = |workers| {
+            let mut pages = Vec::new();
+            let terms = write_shards(make_shards(), bitmap_bytes(32).unwrap(), workers, |page| {
+                pages.push(page.to_vec());
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(terms, 6);
+            assert_eq!(pages.len(), 5 * PER_SHARD);
+            pages
+        };
+        assert_eq!(encode_pages(1), encode_pages(4));
+
+        let mut shards = make_shards();
+        shards[1].digest.update(b"corrupt");
+        assert!(matches!(
+            write_shards(shards, 24, 4, |_| Ok(())),
+            Err(SearchError::Sidecar(QztError::ContainerCorrupt))
+        ));
+        assert!(matches!(
+            write_shards(make_shards(), 24, 4, |_| Err(io(
+                std::io::ErrorKind::WriteZero.into()
+            ))),
+            Err(SearchError::Sidecar(QztError::Io(
+                std::io::ErrorKind::WriteZero
+            )))
+        ));
+    }
 
     #[test]
     fn spill_checks_both_full_and_partial_batches() {
