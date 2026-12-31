@@ -62,10 +62,14 @@ fn search() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Storage and limits
 
-`QZIDSK01` is a separate rebuildable format. The CLI and grouped builders
-continue to use [QZI v1/v2](QZI_v0.1_Sidecar_Spec.md). The readers reject
-each other's formats. Choose the API explicitly and rebuild from the QZT
-to switch. No change to the QZT container is needed.
+The current writer emits `QZIDSK02`. The reader accepts that magic and the
+delta-only `QZIDSK01` emitted by pre.10. It checks the version before reading
+the directory. Both encodings use the same candidate and verification code.
+A pre.10 reader rejects the new magic. To upgrade, update readers before
+rebuilding the index from the trusted QZT. Keep the old file while consumers
+still need pre.10. The CLI and grouped builders continue to use
+[QZI v1/v2](QZI_v0.1_Sidecar_Spec.md) and reject disk QZI. The QZT container
+does not change.
 
 Construction decodes one chunk at a time and checks the original digest.
 It deduplicates one logical block at a time, spills 12-byte records to 128
@@ -93,12 +97,85 @@ entries (exclusive absolute end as u64 LE and BLAKE3 of the bucket) and
 BLAKE3 of the preceding prefix bytes. Each key packs three 21-bit scalars
 in order, then multiplies by `0x9e3779b97f4a7c15` modulo 2^64. The top 14
 bits select a bucket. A lookup checks its digest and walks sorted key
-headers, decoding only the requested list. Each header is the u64 BE key
-and u32 LE list length in bytes. Lists use unsigned delta varints starting
-from zero over `(block_id << 2) | flags`. Bits 0 and 1 mark starts within
-the first and last 256 bytes of the block respectively.
+headers, decoding only the requested list. Each header starts with a u64 BE
+key and a u32 LE length field. In `QZIDSK02` the high bit of that field
+selects a bitmap. The low 31 bits contain the payload length in bytes.
+`QZIDSK01` requires the high bit to be clear.
 
-## English Wikipedia measurement
+- **Delta** stores unsigned delta varints starting from zero over
+  `(block_id << 2) | flags`. Bits 0 and 1 mark starts in the first and
+  last 256 bytes of a block respectively.
+- **Bitmap** stores one 24-byte record for each group of 64 blocks, starting
+  at block zero. Each record holds three little-endian u64 masks in order
+  of presence, early starts and late starts. Bit 0 denotes the first block
+  of the group. Unused bits in the last group must be zero. Both edge masks
+  must be subsets of presence. At least one block must be present.
+- The writer uses a bitmap only when the number of postings exceeds
+  `24 * ceil(block_count / 64)`. Each delta costs at least one byte, so
+  the selected bitmap always saves space. Each set presence bit consumes
+  one ID of the query budget.
+
+For a multi-trigram query, the reader groups block IDs into 64-bit masks.
+For each later trigram, keep the first trigram's surviving starts in
+`present | (first_late & (early >> 1))`, where `present` and `early` belong
+to the later trigram and the shift carries across word boundaries. Enumerate
+the remaining set bits in ascending order. There is no ordinal lookup or
+persistent rank/select table.
+
+## Hybrid disk QZI measurement
+
+On the 1,181,167,547-byte English Wikipedia input identified below,
+the hybrid writer selected bitmaps
+for 7,524 of 1,085,450 trigrams. Those lists contained 94,604,783 of the
+164,964,722 postings. The sidecar shrank from 194,213,826 to 150,530,613
+bytes (22.49%). The 1,979,576,664 spill bytes did not change. A separate
+comparison of every list checked unchanged delta bytes and reconstructed
+all three masks from the pre.10 deltas for bitmap lists.
+
+The following local comparison used macOS 27.0 arm64 and Rust 1.96.0 in
+release mode. The control was pre.10 at `c4644de`. We alternated the two
+readers on identical probes in one process, changing which reader ran first
+on each pair. Times for candidates are median / nearest-rank p95 over 100
+pairs, in microseconds. Index bytes are requested bytes per call excluding
+open. Verification times include candidate lookup and use the median of
+six separate pairs, in milliseconds.
+
+| Probe | pre.10 µs | Hybrid µs | Index B before → after | Verified ms before → after |
+|---|---:|---:|---:|---:|
+| Common | 94 / 189 | 39 / 62 | 35,317 → 18,834 | 2,695 → 2,822 |
+| Rare | 2,427 / 2,983 | 624 / 1,090 | 1,216,228 → 752,077 | 9.07 → 7.36 |
+| Absent | 6 / 19 | 6 / 12 | 9,926 → 9,926 | 0.006 → 0.006 |
+| Block boundary | 1,786 / 2,329 | 280 / 396 | 452,747 → 246,497 | 2,306 → 2,370 |
+| Chunk boundary | 1,204 / 2,334 | 340 / 1,037 | 489,627 → 306,658 | 18.73 → 19.06 |
+| Across LF | 981 / 1,558 | 232 / 694 | 342,220 → 210,062 | 505.90 → 506.96 |
+
+For all six probes the new reader returned the same posting IDs and
+candidate windows from both formats as the pre.10 reader returned from
+its own format. The independent streaming scan agreed on all 7,435,175
+verified hits, including order and positions. Index-only operations made
+zero QZT reads and decoded zero chunks. The common and block-boundary
+probes still decoded all 282 chunks. Some verification medians increased.
+These results support smaller indexes and faster candidate retrieval on
+this corpus. They do not establish a general full-search speedup.
+
+In four further alternating build pairs, median construction time was
+36.09 s for pre.10 and 31.89 s for hybrid. Each won twice. Median peak
+RSS for the build process was 104,210,432 and 104,652,800 bytes respectively.
+Each rebuild reproduced the SHA-256 of its own layout. The elapsed time
+varied substantially with system load.
+
+A separate in-memory experiment sampled every 64th bitmap in file order
+(118 lists). We checked all ranks and valid selects on their presence
+masks. These 18,024-bit vectors fit a single 32,768-bit superblock. A
+scalar implementation of the two-level summary described in
+[Kurpicz, Rigi-Luperti and Sanders, ESA 2026, §4](https://doi.org/10.4230/LIPIcs.ESA.2026.8)
+used 1,024-bit blocks and 64 bytes of summary per list. Summing every ID
+took a median 1.13 ms across the sample with sequential set-bit enumeration
+and 24.26 ms with repeated select over prebuilt summaries (12 alternating
+pairs). This tests one enumeration strategy on a specific workload.
+It does not measure the authors' implementation or random ordinal lookups.
+
+## Historical English Wikipedia measurement (QZIDSK01)
 
 The following measurement predates the verification optimization in #381.
 One local run on macOS 27.0 arm64, Rust 1.96.0, release profile. The supplied
@@ -139,6 +216,8 @@ hardware and corpus shape affect the results.
 
 ### Reproduce from a checkout
 
+Use tag `v0.1.0-pre.10` for the delta-only control or the current source
+for the hybrid layout. The driver below measures each checkout separately.
 Use the exact read-only input above, macOS `/usr/bin/time -l`, Python 3.12+
 and a fresh report path. Set `QZT` to the input and `RESULTS` to an existing
 results directory under a trusted writable run directory. Allow at least

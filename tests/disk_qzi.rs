@@ -249,3 +249,58 @@ fn next_block_only_counts_at_the_edge_and_false_positives_stay_unverified() {
         .unwrap();
     assert_eq!(starts, [131_072 - 128]);
 }
+
+#[test]
+fn hybrid_intersection_preserves_cross_word_hits_and_reads_old_indexes() {
+    // 65 blocks cross a word boundary and a partially used final word.
+    // abc and bcd are dense. Only block 63 has abc crossing the edge, and
+    // only block 64 has bcd at the start. bc! exercises a sparse second list.
+    let mut bytes = vec![b'X'; 65 * 65536];
+    for (i, block) in bytes.chunks_mut(65536).enumerate() {
+        if i != 64 {
+            block[512..515].copy_from_slice(b"abc");
+        }
+        if i != 63 {
+            block[600..603].copy_from_slice(b"bcd");
+        }
+    }
+    let edge = 64 * 65536;
+    bytes[edge - 1..edge + 3].copy_from_slice(b"abcd");
+    bytes[1000..1004].copy_from_slice(b"abc!");
+    let reader = counted(&bytes);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hybrid.qzi");
+    build_serially(&reader, &path).unwrap();
+    let data = fs::read(&path).unwrap();
+    assert_eq!(&data[..8], b"QZIDSK02");
+    let disk = DiskQzi::open_path(&path, &reader).unwrap();
+    assert_eq!(
+        disk.postings("abc").unwrap().block_ids,
+        (0..64).collect::<Vec<_>>()
+    );
+    assert_eq!(disk.candidates("abcd").unwrap().len(), 64);
+    assert_eq!(disk.candidates("abc!").unwrap().len(), 1);
+    for query in ["abcd", "abc!", "Xabc", "XXXabc", "XXXabc!", "XXabcd"] {
+        let expected = bytes
+            .windows(query.len())
+            .enumerate()
+            .filter_map(|(i, w)| (w == query.as_bytes()).then_some(i as u64))
+            .collect::<Vec<_>>();
+        let mut actual = Vec::new();
+        disk.visit_matches(&reader, query, bytes.len() as u64, |hit| {
+            actual.push(hit.logical_offset);
+        })
+        .unwrap();
+        assert_eq!(actual, expected, "{query}");
+    }
+    // Pre.10 has no bitmap tag. Rehashing the header must not let a
+    // bitmap be interpreted as a valid posting list under the old magic.
+    let mut bad = data;
+    bad[..8].copy_from_slice(b"QZIDSK01");
+    let end = 64 + 16384 * 40;
+    let hash = blake3::hash(&bad[..end]);
+    bad[end..end + 32].copy_from_slice(hash.as_bytes());
+    let old = DiskQzi::open_read_at(bad.as_slice(), bad.len() as u64, &reader).unwrap();
+    assert!(old.postings("abc").is_err());
+    assert_eq!(old.postings("bc!").unwrap().block_ids, [0]);
+}

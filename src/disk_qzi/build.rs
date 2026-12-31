@@ -3,6 +3,7 @@ use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use super::postings::{BITMAP, Postings, bitmap_bytes};
 use super::{
     BLOCK, BUCKETS, DIRECTORY, EARLY, LATE, MAX_BUCKET, MAX_QUERY, MAX_SOURCE, PREFIX, identity,
     key,
@@ -152,27 +153,45 @@ fn partition<R: ReadAt>(
     spill(&mut keys, &mut edges, block, shards, stats)
 }
 
-fn encode(records: &[Record], page: &mut Vec<u8>, stats: &mut DiskQziStats) -> SearchResult<()> {
+fn encode(
+    records: &[Record],
+    bitmap_len: usize,
+    page: &mut Vec<u8>,
+    stats: &mut DiskQziStats,
+) -> SearchResult<()> {
     page.clear();
     for list in records.chunk_by(|a, b| a[..8] == b[..8]) {
         stats.terms += 1;
         page.extend_from_slice(&list[0][..8]);
         let size_at = page.len();
         page.extend_from_slice(&[0; 4]);
-        let mut prior = 0;
-        for record in list {
-            let id = u64::from(u32::from_be_bytes([
-                record[8], record[9], record[10], record[11],
-            ]));
-            write_varuint(id - prior, page);
-            prior = id;
-            if page.len() > MAX_BUCKET {
+        let ids = list
+            .iter()
+            .map(|r| u64::from(u32::from_be_bytes([r[8], r[9], r[10], r[11]])));
+        // Each delta needs at least one byte. Only switch when the bitmap
+        // wins even against that lower bound, without encoding twice.
+        let tag = if list.len() > bitmap_len {
+            let start = page.len();
+            if start + bitmap_len > MAX_BUCKET {
                 return Err(QztError::ResourceLimitExceeded.into());
             }
-        }
+            page.resize(start + bitmap_len, 0);
+            Postings::pack(ids).write_bitmap(&mut page[start..])?;
+            BITMAP
+        } else {
+            let mut prior = 0;
+            for id in ids {
+                write_varuint(id - prior, page);
+                prior = id;
+                if page.len() > MAX_BUCKET {
+                    return Err(QztError::ResourceLimitExceeded.into());
+                }
+            }
+            0
+        };
         let size =
             u32::try_from(page.len() - size_at - 4).map_err(|_| QztError::ResourceLimitExceeded)?;
-        page[size_at..size_at + 4].copy_from_slice(&size.to_le_bytes());
+        page[size_at..size_at + 4].copy_from_slice(&(tag | size).to_le_bytes());
     }
     Ok(())
 }
@@ -214,12 +233,13 @@ pub fn build_disk_qzi<R: ReadAt>(
     stats.index_bytes = usize_to_u64(PREFIX)?;
     out.seek(SeekFrom::Start(stats.index_bytes)).map_err(io)?;
     let mut page = Vec::new();
+    let bitmap_len = bitmap_bytes(reader.info().original_size.div_ceil(BLOCK))?;
     for (i, shard) in shards.into_iter().enumerate() {
         let sorted = shard.sorted()?;
         let mut rest = sorted.as_slice();
         for bucket in i * PER_SHARD..(i + 1) * PER_SHARD {
             let n = rest.partition_point(|r| super::bucket(r[0], r[1]) == bucket);
-            encode(&rest[..n], &mut page, &mut stats)?;
+            encode(&rest[..n], bitmap_len, &mut page, &mut stats)?;
             rest = &rest[n..];
             out.write_all(&page).map_err(io)?;
             stats.index_bytes += usize_to_u64(page.len())?;
