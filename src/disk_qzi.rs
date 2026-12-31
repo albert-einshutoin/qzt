@@ -253,13 +253,19 @@ impl<R: ReadAt> DiskQzi<R> {
             let other = self.lookup(term, &mut budget)?.groups();
             ids.intersect(&other);
         }
-        Ok(ids.collect(|id| {
+        let mut ranges = ids.collect(|id| {
             let start = id * BLOCK;
-            (self.size - start >= length).then_some(UnverifiedRange {
+            UnverifiedRange {
                 logical_offset: start,
                 byte_length: (BLOCK + length - 1).min(self.size - start),
-            })
-        }))
+            }
+        });
+        // IDs are ordered and a query fits in one block. Only the final
+        // (partial) block can be too short to own a match.
+        if ranges.last().is_some_and(|r| r.byte_length < length) {
+            ranges.pop();
+        }
+        Ok(ranges)
     }
 
     /// Visits overlapping literal matches in logical order, once per start.

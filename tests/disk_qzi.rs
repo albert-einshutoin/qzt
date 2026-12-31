@@ -304,3 +304,23 @@ fn hybrid_intersection_preserves_cross_word_hits_and_reads_old_indexes() {
     assert!(old.postings("abc").is_err());
     assert_eq!(old.postings("bc!").unwrap().block_ids, [0]);
 }
+
+#[test]
+fn full_word_expansion_clips_the_last_window_and_drops_short_starts() {
+    let bytes = vec![b'a'; 63 * 65536 + 3];
+    let reader = counted(&bytes);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("full.qzi");
+    build_serially(&reader, &path).unwrap();
+    let disk = DiskQzi::open_path(&path, &reader).unwrap();
+    assert_eq!(
+        disk.postings("aaa").unwrap().block_ids,
+        (0..64).collect::<Vec<_>>()
+    );
+    let exact = disk.candidates("aaa").unwrap();
+    assert_eq!(exact.len(), 64);
+    assert_eq!(exact[63].byte_length, 3);
+    let longer = disk.candidates("aaaaaaaa").unwrap();
+    assert_eq!(longer.len(), 63);
+    assert_eq!(longer[62].byte_length, 65536 + 3);
+}
