@@ -217,7 +217,10 @@ Known limitations before production use:
   (Unicode normalization, case folding, width folding) is not yet implemented.
 - **Large indexes in Rust**. The [disk QZI preview](docs/disk-qzi.md) in
   pre.10 spills postings to disk and reads unverified trigram lists and byte
-  windows without decoding the original. It uses a separate file format.
+  windows without decoding the original. Current source reads pre.10 disk indexes
+  and writes `QZIDSK02` with bitmaps for frequent terms. Upgrade readers before
+  rebuilding. The pre.10 Rust library rejects the new format. CLI indexes
+  are unchanged.
 - **Sidecar size**: current CLI writers emit the compact QZI v2 layout. Existing
   QZI v1 sidecars remain readable, but must be rebuilt to receive the v2 space
   reduction. The release gate keeps token and n-gram sidecars at or below 1.7x

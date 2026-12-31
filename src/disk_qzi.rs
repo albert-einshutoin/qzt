@@ -1,17 +1,20 @@
-//! Fixed-block disk QZI. No legacy decoder or container handle is retained.
+//! Fixed-block disk QZI. Both disk versions use a single query engine.
 
 mod build;
+mod postings;
 pub use build::{DiskQziStats, build_disk_qzi};
+use postings::{BITMAP, List};
 
 use crate::error::{SearchResult, check_limit};
 use crate::primitives::{read_u32_le, read_u64_le, u64_to_usize, usize_to_u64};
 use crate::reader::ChunkDecodeCache;
-use crate::search::{chunk_span_for_range, decode_delta_varint_u64_with_limit};
+use crate::search::chunk_span_for_range;
 use crate::{QztError, QztFileReader, ReadAt, SearchError, SearchHit};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const MAGIC: &[u8; 8] = b"QZIDSK01";
+const MAGIC: &[u8; 8] = b"QZIDSK02";
+const DELTA_MAGIC: &[u8; 8] = b"QZIDSK01";
 const BLOCK: u64 = 65536;
 const MAX_QUERY: u64 = 256;
 const EARLY: u32 = 1;
@@ -96,7 +99,8 @@ fn read<R: ReadAt>(source: &R, offset: u64, buf: &mut [u8]) -> SearchResult<()> 
 }
 
 fn check_binding<C: ReadAt>(directory: &[u8], reader: &QztFileReader<C>) -> SearchResult<()> {
-    if directory[..64] != identity(reader)? {
+    // Magic was validated at open; the source binding is version-independent.
+    if directory[8..64] != identity(reader)?[8..] {
         return Err(SearchError::SidecarMismatch(QztError::ContainerCorrupt));
     }
     Ok(())
@@ -123,7 +127,7 @@ impl<R: ReadAt> DiskQzi<R> {
             return Err(CORRUPT);
         }
         read(&source, 0, &mut directory[..8])?;
-        if &directory[..8] != MAGIC {
+        if &directory[..8] != MAGIC && &directory[..8] != DELTA_MAGIC {
             return Err(SearchError::Sidecar(QztError::UnsupportedVersion));
         }
         if len < usize_to_u64(PREFIX)? {
@@ -154,7 +158,7 @@ impl<R: ReadAt> DiskQzi<R> {
         })
     }
 
-    fn lookup(&self, k: u64, budget: &mut QueryBudget) -> SearchResult<Vec<u64>> {
+    fn lookup(&self, k: u64, budget: &mut QueryBudget) -> SearchResult<List> {
         let bytes = k.to_be_bytes();
         let index = bucket(bytes[0], bytes[1]);
         let pos = 64 + index * 40;
@@ -175,12 +179,17 @@ impl<R: ReadAt> DiskQzi<R> {
         }
         let mut rest = page.as_slice();
         let mut last = None;
-        let mut found = Vec::new();
+        let mut found = List::Delta(Vec::new());
         let blocks = self.size.div_ceil(BLOCK);
         while !rest.is_empty() {
             let (head, data) = rest.split_at_checked(12).ok_or(CORRUPT)?;
             let term = &head[..8];
-            let n = read_u32_le(&head[8..])? as usize;
+            let encoded = read_u32_le(&head[8..])?;
+            let bitmap = encoded & BITMAP != 0;
+            let n = (encoded & !BITMAP) as usize;
+            if bitmap && (&self.directory[..8] != MAGIC || n != postings::bitmap_bytes(blocks)?) {
+                return Err(CORRUPT);
+            }
             if n == 0 || last.is_some_and(|prev| prev >= term) || bucket(term[0], term[1]) != index
             {
                 return Err(CORRUPT);
@@ -189,14 +198,7 @@ impl<R: ReadAt> DiskQzi<R> {
             let (list, tail) = data.split_at_checked(n).ok_or(CORRUPT)?;
             rest = tail;
             if term == bytes {
-                found = decode_delta_varint_u64_with_limit(list, blocks.min(MAX_IDS - budget.ids))
-                    .map_err(SearchError::Sidecar)?;
-                if found.last().is_none_or(|&id| id >> 2 >= blocks)
-                    || found.windows(2).any(|w| w[0] >> 2 == w[1] >> 2)
-                {
-                    return Err(CORRUPT);
-                }
-                budget.ids += usize_to_u64(found.len())?;
+                found = List::decode(list, bitmap, blocks, budget)?;
             }
         }
         Ok(found)
@@ -215,10 +217,9 @@ impl<R: ReadAt> DiskQzi<R> {
         else {
             return Err(QztError::UnsupportedIndexMode("expected exactly three scalars").into());
         };
-        let mut block_ids = self.lookup(key(a, b, c), &mut QueryBudget::default())?;
-        for id in &mut block_ids {
-            *id >>= 2;
-        }
+        let block_ids = self
+            .lookup(key(a, b, c), &mut QueryBudget::default())?
+            .block_ids();
         Ok(UnverifiedPostings { block_ids })
     }
 
@@ -240,7 +241,7 @@ impl<R: ReadAt> DiskQzi<R> {
             "expected at least three scalars",
         ))?;
         let mut budget = QueryBudget::default();
-        let mut ids = self.lookup(first, &mut budget)?;
+        let mut ids = self.lookup(first, &mut budget)?.groups();
         let mut seen = BTreeSet::from([first]);
         for term in terms {
             if ids.is_empty() {
@@ -249,31 +250,16 @@ impl<R: ReadAt> DiskQzi<R> {
             if !seen.insert(term) {
                 continue;
             }
-            let other = self.lookup(term, &mut budget)?;
-            let mut n = 0;
-            ids.retain(|&posting| {
-                let id = posting >> 2;
-                while n < other.len() && other[n] >> 2 < id {
-                    n += 1;
-                }
-                other.get(n).is_some_and(|&next| {
-                    next >> 2 == id
-                        || (posting & u64::from(LATE) != 0
-                            && next >> 2 == id + 1
-                            && next & u64::from(EARLY) != 0)
-                })
-            });
+            let other = self.lookup(term, &mut budget)?.groups();
+            ids.intersect(&other);
         }
-        Ok(ids
-            .into_iter()
-            .filter_map(|id| {
-                let start = (id >> 2) * BLOCK;
-                (self.size - start >= length).then_some(UnverifiedRange {
-                    logical_offset: start,
-                    byte_length: (BLOCK + length - 1).min(self.size - start),
-                })
+        Ok(ids.collect(|id| {
+            let start = id * BLOCK;
+            (self.size - start >= length).then_some(UnverifiedRange {
+                logical_offset: start,
+                byte_length: (BLOCK + length - 1).min(self.size - start),
             })
-            .collect())
+        }))
     }
 
     /// Visits overlapping literal matches in logical order, once per start.

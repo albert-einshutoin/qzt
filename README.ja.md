@@ -207,7 +207,9 @@ production use の前に残っている既知の制限は以下です。
   (Unicode normalization、case folding、width folding) はまだ実装されていません。
 - **大規模索引向けのRust API**　pre.10では、[ディスク版QZI](docs/disk-qzi.md)
   を構築し、本文を展開せずにトライグラムのPosting Listと未検証の候補バイト範囲を
-  取得できます。CLIとは別の索引形式を使用します。
+  取得できます。開発版ではpre.10のディスク索引も読み込めます。新たに構築する
+  `QZIDSK02`は頻出語をビットマップで格納し、pre.10では開けません。
+  再構築する前に読み取り側を更新してください。CLIの索引形式は変わりません。
 - **Sidecar のサイズ**: 現行 CLI の writer は compact な QZI v2 layout を出力します。
   既存の QZI v1 sidecar も読み込めますが、v2 の容量削減を得るには再構築が必要です。
   release gate では再現可能な 10 MB high-cardinality log corpus に対し token / n-gram
